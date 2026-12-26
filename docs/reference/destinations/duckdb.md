@@ -34,6 +34,12 @@ one is at the same path of the current folder, every command that loads the Pipe
 `.wal` file, if there is one) to the Pipeline's folder, or write its absolute path. The committed state is inside the
 file, so it moves with it.
 
+## A new file
+
+A missing folder of the file is made. A run that makes the database file says `(new file)` after its path
+(`new_database_file` with `--json`): the committed state is inside the file, so a new one starts from the beginning.
+When a file from an earlier run was expected, look at the path, and at the disk it is on, before you go on.
+
 ## Reading the rows
 
 After a load, `clyote run` prints the full path of the file and the command that shows the rows:

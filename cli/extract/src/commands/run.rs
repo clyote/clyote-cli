@@ -518,6 +518,9 @@ pub(super) fn extract(
     } else {
         args.max_runs
     };
+    // A database file this command makes is said to be new: a missing folder is made too, such as
+    // that of a disk that is not mounted, and a new file holds no state of an earlier run.
+    let new_database = database_file(&loaded).filter(|path| !std::path::Path::new(path).exists());
     let mut runs = 0;
     // What a person is told at the end: the rows of each stream over the chain, and how long the
     // command took.
@@ -890,6 +893,7 @@ pub(super) fn extract(
                                 config: config.as_ref(),
                                 source_message: source_message.as_deref(),
                                 database: database.as_deref(),
+                                new_database: runs == 1 && new_database == database,
                             },
                         );
                     }
@@ -909,6 +913,10 @@ pub(super) fn extract(
                     mark_warnings(&mut value, &page_warnings);
                     mark_config(&mut value, config.as_ref());
                     mark_source_message(&mut value, &manifest, source_message.as_deref());
+                    mark_new_database(
+                        &mut value,
+                        new_database.is_some() && new_database == database,
+                    );
                     value["runs"] = serde_json::json!(runs);
                     value["run_ids"] = serde_json::json!(run_ids);
                     console.out(&value.to_string());
@@ -934,6 +942,7 @@ pub(super) fn extract(
                             config: config.as_ref(),
                             source_message: source_message.as_deref(),
                             database: database.as_deref(),
+                            new_database: new_database == database,
                         },
                     );
                 }
@@ -1183,6 +1192,15 @@ struct ResultNotes<'a> {
     source_message: Option<&'a str>,
     /// The database file that holds the tables.
     database: Option<&'a str>,
+    /// This command made that file.
+    new_database: bool,
+}
+
+/// Add `new_database_file` when the command made the database file.
+fn mark_new_database(value: &mut serde_json::Value, made: bool) {
+    if made {
+        value["new_database_file"] = serde_json::json!(true);
+    }
 }
 
 /// Add `config`, the published version the run read: where, which number and its digest.
@@ -1265,7 +1283,9 @@ fn print_run_result(
         config,
         source_message,
         database,
+        new_database,
     } = notes;
+    let new_database = new_database && database.is_some();
     result::print_run_result_with(
         console,
         manifest,
@@ -1277,7 +1297,8 @@ fn print_run_result(
         |_| None,
         |manifest| {
             let mut lines = result::describe_outputs(manifest).lines;
-            lines.extend(database.map(|path| format!("DuckDB file: {path}")));
+            let made = if new_database { " (new file)" } else { "" };
+            lines.extend(database.map(|path| format!("DuckDB file: {path}{made}")));
             lines.extend(schema_changes.iter().map(|change| {
                 format!(
                     "Schema change applied ({}): {}",
@@ -1305,6 +1326,7 @@ fn print_run_result(
             mark_warnings(value, warnings);
             mark_config(value, config);
             mark_source_message(value, manifest, source_message);
+            mark_new_database(value, new_database);
             if manifest.status == clyote_core::commit::TerminalStatus::Succeeded
                 && !schema_changes.is_empty()
             {
