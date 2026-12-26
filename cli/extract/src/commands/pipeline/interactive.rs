@@ -53,7 +53,7 @@ impl Prompter for Terminal {
         let answer = self.ask(question);
         let _ = tcsetattr(&stdin, SetArg::TCSANOW, &before);
         // The Enter that ended the answer was not shown either.
-        eprintln!();
+        self.tell("");
         answer
     }
 }
