@@ -179,7 +179,7 @@ staging_incomplete	destination	clyote-ops	Not every row reached the staging tabl
 staging_invalid	run	clyote-ops	The temporary rows of the run do not fit what it recorded.	Run again.
 staging_lost	destination	clyote-ops	The staging tables of the run were lost with the database session.	Run again.
 status_refused	notify	clyote-ops	The notify address answered with an error status.	Check the address and its credentials.
-storage_failed	storage	clyote-ops	The control or object store operation failed.	Check storage availability and permissions before retrying.
+storage_failed	storage	clyote-ops	Reading or writing the storage of the run failed.	Check storage availability and permissions before retrying.
 table_name_conflict	configuration	clyote-ops	Two streams would be written to one table, or to a table Clyote keeps for itself.	Change the table prefix or select one of the streams.
 table_name_invalid	configuration	clyote-ops	A stream name cannot be used as a table name of this database.	Change the table prefix or the stream name.
 table_not_owned	destination	clyote-ops	A table with the name of the load exists and Clyote did not make it.	Change the table prefix, or remove that table.

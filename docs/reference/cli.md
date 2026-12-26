@@ -58,7 +58,7 @@ says how, never what. Every command takes the global `--json`.
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
 | `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. The source side reads a stream the pipeline selects, the manifest's check stream when it is selected and the first selected one otherwise, and names it. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For a `duckdb` file or a database destination, `check` opens it, read only and with a short limit of time, and writes nothing. When it cannot be reached, the message names the path or `host:port` and the reason, and `check` exits 2; `--only source` leaves the destination out. For `clickhouse`, `check` asks only whether the server answers at its address. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
-| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema; `--all` reads every record and prints it. | nothing |
+| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema, going on past empty date windows to the first records and saying which dates it read; `--all` reads every record and prints it. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` (in its `schedule_time_zone`) or `interval_seconds` of each pipeline the file lists and starts the runs itself ([schedules and time zones](../operations/cloud-run-scheduling.md#schedules-and-time-zones)). `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. `--bind`, `--port` and `--max-active-runs` may come from `serve` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml). | the destination |
 | `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
@@ -240,7 +240,8 @@ with `code`, `meaning` and `action`. A code that is not registered exits 2 with 
 A text error on standard error names the command. Under each code it shows `Action:` with the same next
 step, and its last line is ``Run `clyote explain <code>` for what this code means.`` (with a placeholder
 when the error holds more than one code). A code that is not registered gets neither line. The JSON forms
-do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step.
+do not carry these lines: a JSON error keeps its fields, and its `hint` is the same next step. At a
+terminal, where a failure already says `What to do`, the line about `explain` is left out.
 
 `clyote show` prints what a file holds, offline: `show manifest <path>` a manifest that `validate`
 accepts, `show pipeline <path>` a Pipeline, `show destination <path>` a destination manifest and
@@ -692,7 +693,8 @@ mark, a short label, the value, and details.
 `create`, `detect pagination`, `infer schema`, `validate`, `check`, `sample` and `run` report steps.
 A run also prints the progress of each stream. A warning is one line. An error starts with
 `✗ error:`, then says the cause with its file and key, what to do, and the code. Some
-commands, such as `export`, `serve` and `explain`, print lines of their own. A failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
+commands, such as `export`, `serve` and `explain`, print lines of their own. `serve` writes its events
+as log lines. A failed run adds, dim, the step it stopped in and its outcome code. A stage that calls a
 model says every few seconds how many rows are done and, when `rate.requests_per_minute` or
 `rate.tokens_per_minute` holds it, which.
 
@@ -719,7 +721,8 @@ out the `_clyote_*` control columns, but for `_clyote_enrich_status`. Also, `sta
   `--json`, writes the short lines for people without colour.
 - `log.format` and `log.level` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml)
   give the defaults to `run`, its stages included, and to `serve`.
-- `--verbose` adds the hashes and memory estimates, which a program always gets.
+- `--verbose` adds the hashes and memory estimates, which a program always gets, except the memory
+  estimate of a run and the `Source schema observations` line: those need `--verbose` there too.
 - Colour only repeats a word or a mark: violet for a finished step and `[INFO]`, red for an error,
   dim for details and `[DEBUG]`, bold for `Warning`. `NO_COLOR`, `TERM=dumb` and a pipe turn it off.
   Without a UTF-8 locale the mark `✓` is written `ok` and `✗` is left out.
@@ -735,7 +738,9 @@ directory for a Pipeline kept there, such as `~/.clyote/.env`.
 - Only the names the Pipeline references are taken. Nothing enters the environment, and a variable that is
   set wins, even when it is empty. A value of only spaces or line breaks counts as missing.
 - The file is read while the run's state is on this machine: a `local`, `duckdb` or `devnull` destination,
-  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it.
+  none at all, or a `control` block of type `local`. With the state elsewhere, `--dotenv` reads it: a command
+  that misses a variable the file holds says so and prints that `run`, and `create pipeline` prints its next
+  commands with `--dotenv`.
 - `serve` never reads it. `CLYOTE_DOTENV` set to `off` keeps every command from reading it, and set to
   `always` does what `--dotenv` does, also for `clyote enrich` and `clyote ops`, which have no such
   option. `0`, `false`, `no` and `never` also mean `off`, in any letter case. Any other word is warned
@@ -835,7 +840,8 @@ Pipeline that is valid stays valid.
 
 For a Pipeline with a `schedule`, it prints the next three runs in the schedule's time zone, as
 `Next runs: 2026-12-28 09:00 (America/Sao_Paulo), ...`, and `--json` adds a `schedule` block with
-`expression`, `time_zone` and `next_runs` in UTC. A schedule that never fires has a `Warning:` line
+`expression`, `time_zone` and `next_runs` in UTC. Under them it says that these start only while
+`clyote serve --serve-project serve.yaml` runs. A schedule that never fires has a `Warning:` line
 in place of the next runs.
 
 Text output and command arguments name a stream by its name, or by `namespace/name` when it has a

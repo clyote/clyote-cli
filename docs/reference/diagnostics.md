@@ -2,7 +2,7 @@
 
 This page is generated from the Clyote and `clyote enrich` registry TSV files. Do not edit it by hand. Regenerate it with `cargo test -p clyote-core --test diagnostic_registry regenerate_reference -- --ignored`.
 
-1104 codes in 120 families.
+1105 codes in 120 families.
 
 ## adapter
 
@@ -169,7 +169,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `CLY-CLI-PIPELINE-REQUIRED` | Name the pipeline. | Give its name or its file after the command, as in clyote run NAME. |
+| `CLY-CLI-PIPELINE-REQUIRED` | Name the pipeline. | Give its name or its file after the command. |
 
 ## clickhouse
 
@@ -574,6 +574,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-CONCURRENCY` | A worker task panicked during a bounded concurrent run, so the run stops. | Run again; if it repeats, reduce the concurrency of the pipeline and keep the log lines of the failed run. |
 | `CLY-EXECUTION-CONFIGURATION` | A source or pipeline field has a value Clyote does not accept, such as a wrong type, an out-of-range value, or a missing required option. | Fix the field the message names: give it the right type, a value in range, or the missing required option. |
 | `CLY-EXECUTION-CURSOR-BEYOND-CEILING` | A record is dated after the cursor ceiling (the earlier of the window end and the run clock); incremental.beyond is fail, so the run stops. | Set incremental.end to the real end of the data, fix the source's date, or choose incremental.beyond: clamp or drop. |
+| `CLY-EXECUTION-CURSOR-PATH-LIST` | The path of the next page's token asks a list of the response for a name, so no token can be read and the pages after the first would be lost. | In pagination.cursor_path, put the position of the item after the list ("0" is the first), as records_path does. |
 | `CLY-EXECUTION-CURSOR-UNREADABLE` | A page, or the whole read, holds no readable cursor value and some in a form the stream does not read, so the run stops. | Add the form the source sends to incremental.read_formats, or name the right field in incremental.cursor_field; then run again. |
 | `CLY-EXECUTION-DEADLINE` | The run's time limit ran out before its work finished, so the run stops. | Raise limits.deadline_seconds (a stage has its own in its limits), or narrow the work; the next run starts from the committed state. |
 | `CLY-EXECUTION-DEDUP-BUFFER-EXCEEDED` | The in-memory dedup buffer is full: the rows of a deduplicating stream passed its budget (64 MiB at 512 MiB of instance memory) with no spill directory set. | Set CLYOTE_DEDUP_SPILL_DIR to an absolute writable directory on a mounted volume or disk, so the deduplicating merge spills to disk instead of memory. |
@@ -589,12 +590,12 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-EXECUTION-INSECURE-HTTP-REFUSED` | A request used plain http:// for a host that network.insecure_http_hosts does not list, or a scheme other than http and https. It is not sent. | Use https://, or list the host in network.insecure_http_hosts. A URL that changes scheme or host at request time is refused the same way. |
 | `CLY-EXECUTION-JWT-SIGNING` | The JWT signing key cannot sign with the declared algorithm, or the signed token cannot be sent. | Use an unencrypted PKCS#1 or PKCS#8 PEM private key for the declared algorithm. |
 | `CLY-EXECUTION-LEASE` | The run's destination lease could not be renewed or has expired, so the run stops. | Run again; the next run starts from the committed state. If it repeats, check that the control store is reachable. |
-| `CLY-EXECUTION-NEXT-PAGE-URL-REJECTED` | A next-page URL left the stream's base URL origin, or carried userinfo or a fragment. | Check the next-page URL the source returns: it must stay on the origin of the stream's base URL, with no userinfo or fragment. |
+| `CLY-EXECUTION-NEXT-PAGE-URL-REJECTED` | A next-page URL left the base URL origin, carried userinfo or a fragment, or changed a parameter the request sends. | The next-page URL must stay on the origin of base_url, with no userinfo or fragment, and give each parameter of the stream as it was sent. |
 | `CLY-EXECUTION-OAUTH-TOKEN-ENDPOINT` | The OAuth token endpoint could not be reached or answered with a non-2xx status. | Check token_refresh_endpoint and the client credentials in secrets, and that the host is reachable, then run again. |
 | `CLY-EXECUTION-OAUTH-TOKEN-MALFORMED` | The OAuth token response was not a JSON object, or its access token was not a usable string. | Check that the token endpoint answers with a JSON object whose access token is a string, and that token_refresh_endpoint names the right endpoint. |
 | `CLY-EXECUTION-OAUTH-TOKEN-MISSING` | The OAuth token response carried no access token. | Check the grant and its scopes: the token endpoint answered without an access token. |
 | `CLY-EXECUTION-PAGE-TOKEN-REPEATED` | A cursor pagination token repeated within one stream partition. | Fix the pagination setting: the source returned the same page token twice, so correct the token path or the stop condition. |
-| `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` | A pagination reset could not advance the cursor window safely. | Narrow the cursor window, or fix the response rule that resets pagination, so that each reset moves the cursor. |
+| `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` | A pagination reset would have read the same records again. | Set pagination.reset.after_records above the records of one window, or remove reset and the reset_pagination rule from the stream. |
 | `CLY-EXECUTION-PAGINATION-RESET-REQUESTED` | A response rule chose RESET_PAGINATION, so the runner restarts the window's pagination instead of failing. | No step is needed unless it repeats; then review the response rule that chooses RESET_PAGINATION and the cursor window. |
 | `CLY-EXECUTION-PROTOBUF-BODY` | A response body does not decode as the protobuf message that the stream's decoder names. | Check that the endpoint answers with a protobuf body of decoder.message (an error page or JSON does not decode) and that the descriptor matches the API. |
 | `CLY-EXECUTION-PROTOBUF-BODY-TOO-LARGE` | A response body is larger than the response limit, so a protobuf decoder does not read it. | Raise limits.max_response_bytes in the pipeline if the body is expected, or ask the endpoint for less. A retry fails the same way. |
@@ -1429,7 +1430,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-SERVE-LOOP-NOT-STARTED` | clyote serve did not start: the system refused a thread for a loop of the service, so a pipeline or the webhook listener would never have run. | Raise the limit of processes and threads of the service, or its memory, and start it again. |
 | `CLY-SERVE-PIPELINE-DUPLICATE` | Two entries of a serve project name the same pipeline id. | List each pipeline once. |
 | `CLY-SERVE-PIPELINE-PIN-MISMATCH` | A pipeline document's SHA-256 differs from the sha256 its serve project entry pins. | Update the entry's sha256 after editing the document, or restore the pinned document. |
-| `CLY-SERVE-PROJECT-INVALID` | A serve project is not a mapping with api_version clyote/v1, kind serve, limits and pipelines, or holds another key. | Fix the field at the reported path; see schemas/clyote-serve.schema.json. |
+| `CLY-SERVE-PROJECT-INVALID` | A serve project is not a mapping with api_version clyote/v1, kind serve and pipelines, or holds another key. | Fix the field at the reported path; see schemas/clyote-serve.schema.json. |
 | `CLY-SERVE-TRANSFORM-INVALID` | A serve entry with a stage names a Pipeline document that cannot be read or lacks that stage in its transform key, or clyote validate refused it. | Fix the entry's pipeline and stage, or the diagnostics of clyote validate that follow, which carry the entry's place in their path. |
 | `CLY-SERVE-TRANSFORM-MISSING` | A serve project lists an entry with a transform stage, and this clyote cannot run one: it is built without transform and finds no executable for it. | Use a clyote built with the feature transform, which the default build holds; clyote validate only warns, serve refuses. |
 | `CLY-SERVE-WEBHOOK-ACTIVE-RUNS` | clyote serve was started with a webhook stream and --max-active-runs above 1, so it did not start: another run would bind the listener's port. | Start the service with --max-active-runs 1, which is the default. |
@@ -1556,7 +1557,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 
 | Code | Meaning | Action |
 | --- | --- | --- |
-| `storage_failed` | The control or object store operation failed. | Check storage availability and permissions before retrying. |
+| `storage_failed` | Reading or writing the storage of the run failed. | Check storage availability and permissions before retrying. |
 
 ## stream
 
@@ -1650,7 +1651,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-TRANSFORM-PRIMARY-KEY-REQUIRED` | An output names no primary key, or an empty one, so a retry cannot deduplicate it. | Name the output's primary key in primary_key: a non-empty list of its columns. |
 | `CLY-TRANSFORM-REPLACE-INCOMPLETE` | A stage with write_mode overwrite found an input with no committed rows to read, so it stopped before replacing any table. | Run the extraction, so that every input stream is committed, then run the stage again. |
 | `CLY-TRANSFORM-RESERVED-COLUMN` | A transform output or destination table uses a reserved _clyote_ control column name, which the writer adds itself. | Rename the column; only the known _clyote_file_* and _clyote_enrich_* columns may pass through. |
-| `CLY-TRANSFORM-SCHEMA-MISMATCH` | A transform output does not match its destination table: a column is missing, extra, of another type, or null where the table requires a value. | Make the SQL output match the destination table schema, or change the schema. |
+| `CLY-TRANSFORM-SCHEMA-MISMATCH` | A transform output does not match its destination table: a column is missing, extra, of another type, or null where the table requires a value. | Make the SQL and the schema name the same columns and types, or remove schema: the columns then come from the SQL. |
 | `CLY-TRANSFORM-SQL-INVALID` | The output SQL does not parse, plan or run as one SELECT over the input streams. | Fix the SQL file of the output named in the path. |
 | `CLY-TRANSFORM-SQL-PATH-INVALID` | An output sql path is not a relative path to a .sql file without .. segments, backslashes or control characters. | Point sql at a relative .sql file inside the pipeline's directory. |
 | `CLY-TRANSFORM-SQL-PLAN` | The SQL of an output parses but does not plan over the input columns: an unknown column or function, or a type error. | Fix the SQL file of the output named in the path; the detail line has the engine's message. |
@@ -1658,7 +1659,7 @@ This page is generated from the Clyote and `clyote enrich` registry TSV files. D
 | `CLY-TRANSFORM-SQL-UNREADABLE` | The SQL file of an output is missing, is not a regular text file, or is larger than 1 MiB. | Put the SQL file at the path the output names, relative to the Pipeline document. |
 | `CLY-TRANSFORM-STAGE-REQUIRED` | A transform stage was asked of a pipeline without a transform stage, so it has nothing to run. | Run the pipeline with clyote run, or add a transform stage. |
 | `CLY-TRANSFORM-STAGE-TIMEOUT` | A transform query ran longer than the time the run's lease leaves it, so the stage stopped before any output committed. | Read fewer origin rows per run, or simplify the SQL, so every query ends well inside the lease. |
-| `CLY-TRANSFORM-TARGET-MISSING` | An output table has no destination table schema to check its rows against. | Declare the destination table schema for every output table. |
+| `CLY-TRANSFORM-TARGET-MISSING` | An output table has no destination table schema to check its rows against. | Give the output a schema, or declare the columns of its input, so that the columns can come from the SQL. |
 | `CLY-TRANSFORM-WORKER-UNAVAILABLE` | The run clock or cancellation signal has no worker view, so output runs could not share its deadline or its cancellation. | Report the runtime to its owner. The transform is refused before any commit, so nothing was written. |
 
 ## type

@@ -13,6 +13,8 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 - `clyote query` and `clyote export` read a `duckdb` destination: the file is opened read only, with the limits and the output of a `local` one. A table is named by its stream (`pokemon`) or as in the database (`clyote_pokemon`), and the MCP tools `query` and `export` do the same.
 - After a load into DuckDB, `run` prints the full path of the file and the `clyote query` command that shows the rows. `create pipeline` prints the path too (`database` with `--json`).
+- A datetime cursor takes RFC 2822 times, `%a, %d %b %Y %H:%M:%S %z`.
+- `schema` of a transform output is optional: left out, the table has the columns its SQL gives.
 
 ### Changed
 
@@ -29,12 +31,35 @@ The manifests of APIs are no longer part of the program. They are published in [
 - MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold and `official` for a published version it holds, and `registry_unavailable` when the index cannot be read. A server that only reads downloads nothing into a project.
 - `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. `check --only source` leaves the destination out, as before.
 - `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
+- `clyote validate` compares the columns a transform's SQL gives with the columns of its `schema` and names the ones that differ; such a stage, which `run` refused, is no longer reported as valid.
 
 ### Fixed
 
 - A `duckdb` destination makes the missing folder of its file.
 - When a destination cannot be opened or written, the error names the path or `host:port` and the reason of the system: a missing folder, a file open in another program, no permission, nothing answers, a host name not found, a refused password. The password is never shown.
 - `clyote explain` knows every code the program prints.
+- A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`.
+- OAuth `scopes` are sent as one field, `scope`, with the values separated by spaces, as RFC 6749 says; before, one `scopes=` was sent for each, which a strict server ignores or refuses. A `scope` in `refresh_request_body` is sent instead of the list.
+- A transform whose SQL and `schema` differ names the columns when `run` refuses it.
+- `clyote sample` of a stream read in date windows goes on past the empty ones to its first records (at most 24 of them for each stream), says which dates it read, and reports `windows_remaining` when others are left. `--json` names those dates in `dates_read`.
+- A template run for each record no longer converts the whole response unless it reads `response`: with a retry rule that has a `predicate`, a computed `add_fields` value made a page of 4,000 rows take 30 seconds instead of under one.
+- A source that answers 401 or 403 with a JSON message of more than one word is quoted: its first 200 characters, on one line, with secrets masked. A 403 to a key names the stream it may not read.
+- A refused OAuth token request or session login shows the `error_message` the manifest has for its status, and without one what the endpoint answered; before, only the code and `http=401`.
+- `CLY-EXECUTION-NEXT-PAGE-URL-REJECTED` names the parameter the next-page URL changed, and `explain` lists that cause.
+- A record filter that reads a `config` key the Pipeline does not set is refused with the key and `config.get('key')`, not as an unsupported template.
+- `validate manifest` refuses `split_window` with a granularity of no fixed length (`PT0S`, `P1M`), which failed at the first split.
+- `clyote validate` says under `Next runs` that they start only while `clyote serve --serve-project serve.yaml` runs, and a serve project may leave out `limits` (one run at a time).
+- A YAML mistake of indentation or a tab says so beside the line and column.
+- A mistyped stream or stream key is one error, with the name it likely meant; before, a second error of the same mistake came with it.
+- At a terminal, a failure that says `What to do` no longer ends with the line about `clyote explain`, which only said it again.
+- A refusal of the command line or of a missing secret no longer says `In the pipeline file.`, and the advice for a missing pipeline name no longer names `clyote run`.
+- At a terminal, a failed request says `The source answered HTTP 404 (1 attempt).`; the line of fields (`status=404 category=...`) is shown with `--verbose`.
+- Without `--verbose`, `run` and `check` no longer print `Peak memory estimate` and `Source schema observations` on standard output of a pipe or a scheduler; the JSON events on standard error are unchanged. A script that reads those lines adds `--verbose`.
+- At a terminal `serve` writes log lines, not JSON; `--log-format json` keeps JSON.
+- A pipeline name that is not found says which folders were searched and to run the command in the project's folder: a cron line started elsewhere. The guide of a local run shows the cron line.
+- `validate manifest` refuses an `add_fields` or record filter template the run would refuse (the `format` filter, a method or test Clyote does not have), and names the stream. `{{ x if record.a is defined else none }}` in `add_fields` now runs.
+- `CLY-EXECUTION-PAGINATION-RESET-NO-PROGRESS` says why the read stopped and what to change, and the manifest reference says what `pagination.reset.after_records` can do: it starts over at the first page, so it works only above the records of one window.
+- A secret that is in `.env` and not read, because the destination keeps the state elsewhere, says so with the command that reads it (`Run: clyote run NAME --dotenv`), and `create pipeline` prints its next commands with `--dotenv`. What is read does not change.
 
 ### Removed
 

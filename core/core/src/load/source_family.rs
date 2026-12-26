@@ -232,6 +232,7 @@ pub(super) fn load_registered_source(
             file_sha256: None,
             stage_home: None,
             table_home: None,
+            stage_inputs: Vec::new(),
             pipeline_dir: Some(
                 pipeline_path
                     .parent()
@@ -695,6 +696,7 @@ pub(super) fn load_registered_source(
         file_sha256: None,
         stage_home: None,
         table_home: None,
+        stage_inputs: Vec::new(),
         pipeline_dir: Some(
             pipeline_path
                 .parent()
