@@ -143,7 +143,13 @@ pub(crate) fn unreachable(path: &str) -> Option<String> {
             if let Err(error) = std::fs::OpenOptions::new().append(true).open(path)
                 && error.kind() == std::io::ErrorKind::PermissionDenied
             {
-                return Some(format!("Cannot write {}: no permission.", path.display()));
+                return Some(match DuckDbControlStore::open_read_only(path) {
+                    Ok(_) => format!(
+                        "{} can be read, but not written (no permission): a run could not load into it.",
+                        path.display()
+                    ),
+                    Err(error) => open_reason(path, &error.to_string()),
+                });
             }
             DuckDbControlStore::open_read_only(path)
                 .err()

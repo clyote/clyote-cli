@@ -31,7 +31,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `list manifests` and `show manifest <id>` read the published manifests without writing. They, and a command that needs a version the project lacks, need the network; `CLYOTE_SOURCES_URL` names a mirror.
 - A downloaded manifest is recorded in `registry.json` beside it, which says whether it is experimental. Commit the folder.
 - MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold and `official` for a published version it holds, and `registry_unavailable` when the index cannot be read. A server that only reads downloads nothing into a project.
-- `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. `check --only source` leaves the destination out, as before.
+- `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. A `duckdb` file that can be read and not written fails it too, since a run could not load into it. `check --only source` leaves the destination out, as before.
 - `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
 - `clyote validate` compares the columns a transform's SQL gives with the columns of its `schema` and names the ones that differ; such a stage, which `run` refused, is no longer reported as valid.
 

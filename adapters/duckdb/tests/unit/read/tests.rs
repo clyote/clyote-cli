@@ -277,3 +277,25 @@ fn a_view_in_the_place_of_the_control_table_is_refused() {
     assert!(DuckDbControlStore::open(&path).is_err());
     assert!(Tables::open(&path, &Resources::default()).is_err());
 }
+
+/// A database that is read only is not called unreadable: it is read, and only a run would fail.
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_is_said_to_be_read_and_not_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let path =
+        std::env::temp_dir().join(format!("clyote-duckdb-mode-{}.duckdb", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    drop(crate::DuckDbControlStore::open(&path).unwrap());
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    // The superuser writes any file.
+    if std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .is_err()
+    {
+        let reason = super::unreachable(path.to_str().unwrap()).expect("a reason");
+        assert!(reason.contains("can be read, but not written"), "{reason}");
+    }
+    let _ = std::fs::remove_file(&path);
+}
