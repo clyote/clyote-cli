@@ -1091,8 +1091,10 @@ fn dispatch(cli: Cli) -> ExitCode {
             mut events,
             ..
         } => {
-            // A server takes its secrets from where it is deployed, never from a `.env`.
+            // A server takes its secrets from where it is deployed, never from a `.env`, and
+            // downloads nothing, for itself or for a child it starts.
             clyote_core::secrets::dotenv::forbid();
+            clyote_core::official::never_download();
             match args.name_pipeline(PipelineName { name, selector }, &mut events, cli.json) {
                 Ok(()) if events.asked() => commands::serve::events::listen(&args, &events),
                 Ok(()) => commands::serve::serve(*args),

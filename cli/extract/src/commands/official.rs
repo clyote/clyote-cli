@@ -9,21 +9,13 @@ use clyote_core::product::env;
 use clyote_core::{Diagnostic, diagnostic};
 use clyote_runtime::config_location;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
-
-static SERVING: AtomicBool = AtomicBool::new(false);
 
 /// Gives the loader the way to the registry. Every surface calls it once, before it loads a
 /// Pipeline.
 pub(crate) fn install() {
     official::install(Registry { bring, newest });
-}
-
-/// The process is a service: it downloads nothing, for itself or for a child it starts.
-pub(crate) fn never_download() {
-    SERVING.store(true, Ordering::Relaxed);
 }
 
 /// One download a command needed before it could load, for the telemetry of a command that keeps
@@ -42,7 +34,7 @@ pub(crate) fn take_pulls() -> Vec<Pull> {
 }
 
 fn switched_off() -> bool {
-    SERVING.load(Ordering::Relaxed)
+    official::never_downloads()
         || std::env::var_os(env::SOURCES_DOWNLOAD).is_some_and(|value| value == "off")
 }
 

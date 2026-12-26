@@ -6,6 +6,7 @@ use crate::product::command::CLI;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What a reference to a published source starts with.
 pub const PREFIX: &str = "official:";
@@ -147,6 +148,20 @@ pub struct Registry {
 }
 
 static REGISTRY: OnceLock<Registry> = OnceLock::new();
+
+static SERVING: AtomicBool = AtomicBool::new(false);
+
+/// The process is a service: it downloads nothing, and tells every child it starts the same. What
+/// a service reads was published with its config.
+pub fn never_download() {
+    SERVING.store(true, Ordering::Relaxed);
+}
+
+/// Whether [`never_download`] was called in this process.
+#[must_use]
+pub fn never_downloads() -> bool {
+    SERVING.load(Ordering::Relaxed)
+}
 
 /// Gives the process the way to the registry. The first call stands.
 pub fn install(registry: Registry) {
