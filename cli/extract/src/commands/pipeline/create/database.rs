@@ -164,14 +164,35 @@ pub(super) fn read_catalog(
 }
 
 /// What a chosen table is read by, beyond its name and mode.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct TableRead {
     /// The column, and whether it holds dates or times.
     column: Option<(String, bool)>,
     primary_key: Vec<String>,
+    /// The columns of a key taken without being asked for ([`Reads::keys_wanted`]), as the
+    /// output schema declares them.
+    wanted_columns: Map<String, Value>,
 }
 
 impl TableRead {
+    /// Whether the table has a key to keep one row of.
+    pub(super) fn keyed(&self) -> bool {
+        !self.primary_key.is_empty()
+    }
+
+    /// The key columns the output schema declares for a key that was not asked for.
+    pub(super) fn wanted_columns(&self) -> &Map<String, Value> {
+        &self.wanted_columns
+    }
+
+    /// The table without its key, for a write that appends.
+    pub(super) fn without_key(&self) -> Self {
+        Self {
+            column: self.column.clone(),
+            ..Self::default()
+        }
+    }
+
     /// Add the column and the key to the Pipeline's `stream`.
     pub(super) fn write(&self, stream: &mut Value) {
         if let Some((column, datetime)) = &self.column {
@@ -198,6 +219,9 @@ pub(super) struct Reads<'a> {
     pub(super) mode: Option<&'a str>,
     /// The write mode keeps one row for each key.
     pub(super) deduped: bool,
+    /// The destination can keep one row for each key and no write mode was asked for: the key of
+    /// each table read by a column is taken where the source gives one.
+    pub(super) keys_wanted: bool,
     /// The person at the terminal asked for only new or updated rows.
     pub(super) ask_columns: bool,
 }
@@ -356,6 +380,8 @@ pub(super) struct ReadPlan {
     /// The key columns of a deduplicating write. It finds the key among typed columns only, and
     /// a table of a database declares none without this.
     pub(super) key_columns: Map<String, Value>,
+    /// The keys wanted are unknown: the source could not be read.
+    pub(super) unread: bool,
 }
 
 /// The type a key column is declared with.
@@ -419,6 +445,49 @@ fn key_columns(
     Ok(columns)
 }
 
+/// The key of each table read by a column, where it has one that a deduplicating write keeps:
+/// a table without one, or whose key column has another type in another table, stays as it is.
+fn wanted_keys(catalog: &Value, chosen: &[Chosen], planned: &mut [TableRead]) {
+    let mut declared = Map::new();
+    for (item, read) in chosen.iter().zip(planned) {
+        if read.column.is_none() {
+            continue;
+        }
+        let Ok(table) = catalog_table(catalog, &item.stream) else {
+            continue;
+        };
+        let key: Vec<String> = table["primary_key"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|path| path[0].as_str().map(str::to_owned))
+            .collect();
+        let columns: Option<Map<String, Value>> = key
+            .iter()
+            .map(|column| {
+                let kind = key_type(&table["json_schema"]["properties"][column])?;
+                let same = chosen.iter().all(|other| {
+                    catalog_table(catalog, &other.stream).is_ok_and(|other| {
+                        let property = &other["json_schema"]["properties"][column];
+                        property.is_null() || key_type(property) == Some(kind)
+                    })
+                });
+                let declared_so = declared
+                    .get(column)
+                    .is_none_or(|found: &Value| found["type"][0] == kind);
+                (same && declared_so).then(|| (column.clone(), json!({"type": [kind, "null"]})))
+            })
+            .collect();
+        if let Some(columns) = columns
+            && !key.is_empty()
+        {
+            declared.extend(columns.clone());
+            read.primary_key = key;
+            read.wanted_columns = columns;
+        }
+    }
+}
+
 /// The column each chosen table is read by, from `--cursor` or from the answers, which are added
 /// to `cursors`. A table with one is incremental. The source is read, with `catalog`, only for
 /// what the flags leave unsaid: the kind of a column, or the keys a deduplicating write needs.
@@ -442,6 +511,7 @@ pub(super) fn plan_reads(
         return Ok(ReadPlan {
             tables: planned,
             key_columns: Map::new(),
+            unread: false,
         });
     }
     let mut given: Vec<Option<CursorFlag>> = chosen.iter().map(|_| None).collect();
@@ -483,6 +553,14 @@ pub(super) fn plan_reads(
                     .as_ref()
                     .is_some_and(|flag| flag.datetime.is_none())
         });
+    // The keys nobody asked for are no reason to fail: a source that cannot be read gives none.
+    let wanted = reads.keys_wanted
+        && !reads.deduped
+        && chosen
+            .iter()
+            .enumerate()
+            .any(|(index, item)| given[index].is_some() || asks(index, item));
+    let mut unread = false;
     let catalog = if unsaid {
         Some(catalog().map_err(|error| {
             invalid(if reads.deduped {
@@ -495,6 +573,10 @@ pub(super) fn plan_reads(
                 )
             })
         })?)
+    } else if wanted {
+        let found = catalog().ok();
+        unread = found.is_none();
+        found
     } else {
         None
     };
@@ -573,11 +655,16 @@ pub(super) fn plan_reads(
         Some(catalog) if reads.deduped => {
             key_columns(catalog, chosen, &mut planned).map_err(invalid)?
         }
+        Some(catalog) if wanted => {
+            wanted_keys(catalog, chosen, &mut planned);
+            Map::new()
+        }
         _ => Map::new(),
     };
     Ok(ReadPlan {
         tables: planned,
         key_columns,
+        unread,
     })
 }
 

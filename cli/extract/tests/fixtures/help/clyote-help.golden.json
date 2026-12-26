@@ -261,7 +261,7 @@
           ],
           "required": false,
           "repeatable": false,
-          "help": "How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append"
+          "help": "How the destination takes the records; one of the destination's `write_modes`. Default: an incremental stream with a primary key is append_deduped, where the destination has it; overwrite when every stream is a full refresh and the destination has it; else append"
         },
         {
           "long": "--record-as",

@@ -1056,3 +1056,142 @@ fn the_destination_question_says_where_a_transform_stage_works() {
         script.told
     );
 }
+
+/// A service whose events have an `id` and are read by their time, which a run reads again, and
+/// whose zones are read whole. `format` is the format of the cursor.
+fn keyed_events(bundle: &Bundle, format: &str) {
+    let start = if format.ends_with('Z') {
+        "2026-01-01T00:00:00Z"
+    } else {
+        "2026-01-01T00:00:00"
+    };
+    let manifest = format!(
+        "api_version: clyote/v1\nkind: manifest\nid: tickets\nversion: 0.1.0\nconfig_schema: {{type: object, additionalProperties: false, properties: {{}}}}\nbase_url: https://api.example.com/v1/\nauth: {{type: none}}\nstreams:\n  - name: quakes\n    path: quakes\n    records_path: [data]\n    primary_key: [id]\n    incremental:\n      cursor_field: time\n      format: \"{format}\"\n      start: \"{start}\"\n      start_param: since\n      inject_into: request_parameter\n    schema: {{type: object, properties: {{id: {{type: string}}, time: {{type: string, format: date-time}}}}}}\n  - name: zones\n    path: zones\n    records_path: [data]\n    schema: {{type: object, properties: {{name: {{type: string}}}}}}\n"
+    );
+    std::fs::write(bundle.0.join("manifests/tickets/manifest.yaml"), manifest).unwrap();
+}
+
+const ZULU: &str = "%Y-%m-%dT%H:%M:%SZ";
+
+/// The Pipeline `create` wrote into `destination` for `streams`, and what it said.
+fn keyed_into(destination: &str, format: &str, extra: &[&str]) -> (String, String) {
+    let bundle = Bundle::new();
+    keyed_events(&bundle, format);
+    let folder = bundle.0.display();
+    let dir = folder.to_string();
+    let value = match destination {
+        "duckdb" => format!("path={folder}/app.duckdb"),
+        _ => format!("path={folder}/data"),
+    };
+    let mut argv = vec![
+        "create",
+        "support",
+        "--source",
+        "tickets",
+        "--destination",
+        destination,
+        "--destination-value",
+        &value,
+        "--dir",
+        &dir,
+    ];
+    if destination == "local" {
+        argv.extend(["--destination-value", "format=parquet"]);
+    }
+    argv.extend_from_slice(extra);
+    let done = create(Wrapper::parse_from(argv).args, &mut Script::new(&[]), false)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    (written(&bundle), told::summary(&done))
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn an_incremental_stream_with_a_key_keeps_one_row_for_each() {
+    let (pipeline, said) = keyed_into("local", ZULU, &["--stream", "quakes:incremental"]);
+    assert!(
+        pipeline.contains("output:\n  write_mode: append_deduped\n"),
+        "{pipeline}"
+    );
+    assert!(
+        said.contains(
+            "Write mode append_deduped: one row for each primary key; a record read again replaces its row"
+        ),
+        "{said}"
+    );
+    // `append` only when asked.
+    let (pipeline, said) = keyed_into(
+        "local",
+        ZULU,
+        &["--stream", "quakes:incremental", "--write-mode", "append"],
+    );
+    assert!(
+        pipeline.contains("write_mode: append\n") && !said.contains("Warning"),
+        "{pipeline}{said}"
+    );
+    // A stream read whole has no row to keep.
+    let (pipeline, _) = keyed_into("local", ZULU, &["--stream", "quakes"]);
+    assert!(pipeline.contains("write_mode: overwrite\n"), "{pipeline}");
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_stream_with_a_key_says_its_own_write_mode_beside_one_read_whole() {
+    let (pipeline, said) = keyed_into(
+        "local",
+        ZULU,
+        &["--stream", "quakes:incremental", "--stream", "zones"],
+    );
+    assert!(
+        pipeline.contains("      sync_mode: incremental\n      write_mode: append_deduped\n"),
+        "{pipeline}"
+    );
+    assert!(
+        pipeline.contains("output:\n  write_mode: append\n"),
+        "{pipeline}"
+    );
+    for line in [
+        "Write mode append_deduped for quakes: one row for each primary key",
+        "Write mode append for the other streams: each run adds rows",
+        "these streams are read in full, so every run adds all their rows again: zones.",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+}
+
+#[cfg(all(feature = "localfs", feature = "duckdb"))]
+#[test]
+fn a_destination_of_one_write_mode_says_why_a_keyed_stream_is_appended() {
+    let (pipeline, said) = keyed_into("duckdb", ZULU, &["--stream", "quakes:incremental"]);
+    assert!(
+        pipeline.contains("write_mode: append_deduped\n"),
+        "{pipeline}"
+    );
+    assert!(!said.contains("Warning"), "{said}");
+    let (pipeline, said) = keyed_into(
+        "duckdb",
+        ZULU,
+        &["--stream", "quakes:incremental", "--stream", "zones"],
+    );
+    assert!(!pipeline.contains("append_deduped"), "{pipeline}");
+    assert!(
+        said.contains("quakes has a primary key and is appended all the same, because this destination takes one write mode for all streams and zones cannot take append_deduped"),
+        "{said}"
+    );
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_cursor_that_cannot_be_ranked_is_appended_and_said() {
+    // A time without its zone does not rank against one with it.
+    let (pipeline, said) = keyed_into(
+        "local",
+        "%Y-%m-%dT%H:%M:%S",
+        &["--stream", "quakes:incremental"],
+    );
+    assert!(pipeline.contains("write_mode: append\n"), "{pipeline}");
+    assert!(
+        said.contains("quakes has a primary key and is appended all the same, because append_deduped cannot keep that key or rank that cursor"),
+        "{said}"
+    );
+}

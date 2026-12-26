@@ -68,15 +68,25 @@ fn chosen_lines(done: &Done) -> String {
     if let Some(database) = &done.database {
         lines.push_str(&format!("DuckDB file: {database}\n"));
     }
+    const ONE_ROW: &str = ": one row for each primary key; a record read again replaces its row";
+    let mut others = "";
+    if !done.keyed.is_empty() {
+        lines.push_str(&format!(
+            "Write mode append_deduped for {}{ONE_ROW}\n",
+            done.keyed.join(", ")
+        ));
+        others = " for the other streams";
+    }
     if let Some(mode) = &done.write_mode {
         let effect = match mode.as_str() {
             "overwrite" => ": each run replaces the rows",
             "append" if done.changes => ": each change is a row",
             "append" if done.by_column => ": each run adds the new and updated rows",
             "append" => ": each run adds rows",
+            "append_deduped" => ONE_ROW,
             _ => "",
         };
-        lines.push_str(&format!("Write mode {mode}{effect}\n"));
+        lines.push_str(&format!("Write mode {mode}{others}{effect}\n"));
     }
     for warning in &done.warnings {
         lines.push_str(warning);

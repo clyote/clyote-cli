@@ -126,6 +126,7 @@ fn planned(
         requests: &[],
         mode: None,
         deduped,
+        keys_wanted: false,
         ask_columns: !answers.0.is_empty(),
     };
     let result = plan_reads(
@@ -223,6 +224,58 @@ fn a_deduplicating_write_takes_the_key_of_the_table_or_says_what_is_missing() {
     );
 }
 
+/// With no `--write-mode`, into a destination that can keep one row for each key, a table read by
+/// a column takes its key; a table without one, and a table read whole, stay as they are.
+#[test]
+fn a_table_read_by_a_column_takes_its_key_without_being_asked() {
+    let mut chosen = tables(&["orders", "logs"]);
+    let mut cursors = vec![
+        "orders=updated_at:datetime".to_owned(),
+        "logs=at:datetime".to_owned(),
+    ];
+    let mut read = false;
+    let reads = Reads {
+        kind: "postgres",
+        changes: false,
+        declared: false,
+        requests: &[],
+        mode: None,
+        deduped: false,
+        keys_wanted: true,
+        ask_columns: false,
+    };
+    let plan = plan_reads(
+        &reads,
+        &mut chosen,
+        &mut cursors,
+        || {
+            read = true;
+            Ok(catalog())
+        },
+        &mut silent(),
+    )
+    .unwrap();
+    assert!(read && !plan.unread);
+    assert!(plan.tables[0].keyed() && !plan.tables[1].keyed());
+    assert_eq!(
+        Value::Object(plan.tables[0].wanted_columns().clone()),
+        json!({"id": {"type": ["integer", "null"]}})
+    );
+    assert!(plan.key_columns.is_empty());
+
+    // A source that cannot be read gives no key, and is no refusal.
+    let mut chosen = tables(&["orders"]);
+    let plan = plan_reads(
+        &reads,
+        &mut chosen,
+        &mut vec!["orders=updated_at:datetime".to_owned()],
+        || Err("unreachable".to_owned()),
+        &mut silent(),
+    )
+    .unwrap();
+    assert!(plan.unread && !plan.tables[0].keyed());
+}
+
 #[test]
 fn a_key_column_has_one_type_that_keeps_it_exact() {
     let table = |name: &str, key: Value, kind: &str| {
@@ -287,6 +340,7 @@ fn a_cursor_that_cannot_be_is_refused() {
             requests: &[],
             mode: None,
             deduped: false,
+            keys_wanted: false,
             ask_columns: false,
         };
         let problems = plan_reads(
@@ -415,7 +469,7 @@ mod written {
     }
 
     #[test]
-    fn a_date_cursor_given_with_its_kind_is_written_without_reading_the_source() {
+    fn a_table_whose_key_cannot_be_read_is_appended_and_says_why() {
         let (pipeline, said) = shop(
             &["--cursor", "shop.orders=updated_at:datetime", "--yes"],
             &mut Changes(0),
@@ -429,8 +483,13 @@ mod written {
         ] {
             assert!(pipeline.contains(line), "{line}: {pipeline}");
         }
+        // No key could be read: no password is set.
         assert!(
             said.contains("Write mode append: each run adds the new and updated rows"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Warning: the source could not be read, so the primary keys of the tables are not known"),
             "{said}"
         );
     }

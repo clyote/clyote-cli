@@ -14,6 +14,7 @@ mod by_id;
 mod database;
 mod fill;
 mod guided;
+mod keys;
 mod one_schema;
 mod product_lock;
 mod reading;
@@ -114,7 +115,7 @@ pub(crate) struct CreateArgs {
     /// Read a database table by a column, only new or updated rows: NAME=COLUMN, with `:datetime` or `:incrementing` when the source cannot be read now. Repeatable.
     #[arg(long = "cursor", value_name = "NAME=COLUMN")]
     cursor: Vec<String>,
-    /// How the destination takes the records; one of the destination's `write_modes`. Default overwrite when every stream is a full refresh and the destination has it, else append.
+    /// How the destination takes the records; one of the destination's `write_modes`. Default: an incremental stream with a primary key is append_deduped, where the destination has it; overwrite when every stream is a full refresh and the destination has it; else append.
     #[arg(long, value_parser = WRITE_MODES)]
     write_mode: Option<String>,
     /// How a record becomes the columns of its table. Default fields: one for each field, objects as JSON.
@@ -148,6 +149,8 @@ struct Done {
     equivalent: Option<String>,
     /// How the destination takes the records, when there is a destination.
     write_mode: Option<String>,
+    /// The streams written `append_deduped` on their own, where `write_mode` is not that.
+    keyed: Vec<String>,
     /// The full path of the database file that will hold the rows, for a destination that is one.
     database: Option<String>,
     /// The values taken from what the destination suggests, without a question.
@@ -665,7 +668,7 @@ fn create(
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
     }
-    let mut replaces_rows = false;
+    let (mut replaces_rows, mut dedupes) = (false, false);
     let destination_side = match &args.destination {
         None => None,
         Some(id) => {
@@ -699,6 +702,7 @@ fn create(
                 .filter_map(Value::as_str)
                 .collect();
             replaces_rows = modes.contains(&"overwrite");
+            dedupes = modes.contains(&"append_deduped");
             if let Some(write_mode) = args.write_mode.as_deref()
                 && !modes.is_empty()
                 && !modes.contains(&write_mode)
@@ -1003,6 +1007,8 @@ fn create(
         requests: &args.stream,
         mode: args.mode.as_deref(),
         deduped: (args.write_mode.as_deref()).is_some_and(|mode| mode.ends_with("_deduped")),
+        // Changes of a log are kept each: a key would hide all but the last.
+        keys_wanted: args.write_mode.is_none() && dedupes && !changes,
         ask_columns,
     };
     let read_plan = database::plan_reads(
@@ -1027,75 +1033,95 @@ fn create(
     // A stream is written with the schema its manifest declares, so the Pipeline repeats none; a
     // stream the manifest gives no schema is written as an open object, which the Pipeline has to
     // say. A destination of one schema for streams that declare several is given it, below.
-    let declared: Vec<Option<&Value>> = chosen
+    let found: Vec<Option<&clyote_core::execution::DiscoveredStream>> = chosen
         .iter()
         .map(|item| {
-            let found = discovered.iter().find(|found| {
+            discovered.iter().find(|found| {
                 found.name == item.stream.name && found.namespace == item.stream.namespace
-            });
-            found.and_then(|found| found.json_schema.as_ref())
+            })
         })
+        .collect();
+    let declared: Vec<Option<&Value>> = found
+        .iter()
+        .map(|found| found.and_then(|found| found.json_schema.as_ref()))
         .collect();
     let shared = match &destination_side {
         Some(side) if !built_in && !keys_only => one_schema::for_destination(&side.id, &declared)?,
         _ => None,
     };
-    let streams: Vec<Value> = chosen
-        .iter()
-        .zip(&declared)
-        .zip(&read_plan.tables)
-        .map(|((item, declared), read): ((&Chosen, _), _)| {
-            let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
-            if let Some(namespace) = &item.stream.namespace {
-                stream["namespace"] = json!(namespace);
+    // The Pipeline in which the streams at `keyed` keep one row for each primary key.
+    let extract_with = |keyed: &[usize]| {
+        // One write mode for all of them, when all are keyed; else each says its own.
+        let every = !keyed.is_empty() && keyed.len() == chosen.len();
+        let mut columns = read_plan.key_columns.clone();
+        let streams: Vec<Value> = chosen
+            .iter()
+            .zip(&declared)
+            .zip(&read_plan.tables)
+            .enumerate()
+            .map(
+                |(index, ((item, declared), read)): (_, ((&Chosen, _), _))| {
+                    let mut stream = json!({"name": item.stream.name, "sync_mode": item.mode});
+                    if let Some(namespace) = &item.stream.namespace {
+                        stream["namespace"] = json!(namespace);
+                    }
+                    // A built-in source kind declares no schema for a stream it learns by reading the
+                    // source: its Pipeline says so once, in `output.schema`, below, because the loader
+                    // takes no per-stream schema of a built-in kind into an object store.
+                    if !built_in && !keys_only && shared.is_none() && declared.is_none() {
+                        stream["schema"] = json!({"type": "object"});
+                    }
+                    if keyed.contains(&index) {
+                        columns.extend(read.wanted_columns().clone());
+                        read.write(&mut stream);
+                        if !every {
+                            stream["write_mode"] = json!("append_deduped");
+                        }
+                    } else if reads.deduped {
+                        read.write(&mut stream);
+                    } else {
+                        read.without_key().write(&mut stream);
+                    }
+                    stream
+                },
+            )
+            .collect();
+        let block_of = |id: &str, block: &Block| {
+            let mut value = json!({"manifest": id});
+            if !block.config.is_empty() {
+                value["config"] = Value::Object(block.config.clone());
             }
-            // A built-in source kind declares no schema for a stream it learns by reading the
-            // source: its Pipeline says so once, in `output.schema`, below, because the loader
-            // takes no per-stream schema of a built-in kind into an object store.
-            if !built_in && !keys_only && shared.is_none() && declared.is_none() {
-                stream["schema"] = json!({"type": "object"});
+            if !block.secrets.is_empty() {
+                value["secrets"] = Value::Object(written_secrets(block));
             }
-            read.write(&mut stream);
-            stream
-        })
-        .collect();
-
-    let block_of = |id: &str, block: &Block| {
-        let mut value = json!({"manifest": id});
-        if !block.config.is_empty() {
-            value["config"] = Value::Object(block.config.clone());
+            value
+        };
+        let written_mode = if every { "append_deduped" } else { &write_mode };
+        let mut extract = json!({
+            "source": block_of(args.source.as_deref().unwrap_or(&source_side.id), &source_block),
+            "streams": streams,
+        });
+        if let Some(side) = &destination_side {
+            extract["destination"] = block_of(&side.id, &destination_block);
+            if let Some(word) = args.record_as.as_deref().filter(|word| *word != "fields") {
+                extract["destination"]["record_as"] = json!(word);
+            }
+            extract["output"] = json!({"write_mode": written_mode});
+        } else if args.write_mode.is_some() {
+            extract["output"] = json!({"write_mode": written_mode});
         }
-        if !block.secrets.is_empty() {
-            value["secrets"] = Value::Object(written_secrets(block));
+        // The key columns a database gave are still needed with `json`: their types are read there.
+        if built_in && extract.get("output").is_some() && (!keys_only || !columns.is_empty()) {
+            extract["output"]["schema"] = json!({"type": "object"});
+            if !columns.is_empty() {
+                extract["output"]["schema"]["properties"] = Value::Object(columns);
+            }
         }
-        value
+        if let Some(schema) = shared.clone() {
+            extract["output"]["schema"] = schema;
+        }
+        extract
     };
-    let mut extract = json!({
-        "source": block_of(args.source.as_deref().unwrap_or(&source_side.id), &source_block),
-        "streams": streams,
-    });
-    if let Some(side) = &destination_side {
-        extract["destination"] = block_of(&side.id, &destination_block);
-        if let Some(word) = args.record_as.as_deref().filter(|word| *word != "fields") {
-            extract["destination"]["record_as"] = json!(word);
-        }
-        extract["output"] = json!({"write_mode": write_mode});
-    } else if args.write_mode.is_some() {
-        extract["output"] = json!({"write_mode": write_mode});
-    }
-    // The key columns a database gave are still needed with `json`: their types are read there.
-    if built_in
-        && extract.get("output").is_some()
-        && (!keys_only || !read_plan.key_columns.is_empty())
-    {
-        extract["output"]["schema"] = json!({"type": "object"});
-        if !read_plan.key_columns.is_empty() {
-            extract["output"]["schema"]["properties"] = Value::Object(read_plan.key_columns);
-        }
-    }
-    if let Some(schema) = shared {
-        extract["output"]["schema"] = schema;
-    }
     let pipeline_relative = format!("pipelines/{id}/pipeline.yaml");
 
     let mut files = Files::new();
@@ -1112,10 +1138,6 @@ fn create(
             published.record.clone(),
         );
     }
-    files.insert(
-        PathBuf::from(&pipeline_relative),
-        render_pipeline(&id, &extract).into_bytes(),
-    );
     for (name, bytes) in assets::SCHEMAS {
         files.insert(PathBuf::from(format!("schemas/{name}")), bytes.to_vec());
     }
@@ -1169,14 +1191,93 @@ fn create(
             files.insert(PathBuf::from(name), text.as_bytes().to_vec());
         }
     }
-    install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded).map_err(refused)?;
-    let held = clyote_core::candidate::hold(
-        files
+    // Every file, with the Pipeline in which the streams at `keyed` keep one row for each key, and
+    // the same files loaded as `validate` loads them.
+    let with_pipeline = |keyed: &[usize]| {
+        let mut all = files.clone();
+        all.insert(
+            PathBuf::from(&pipeline_relative),
+            render_pipeline(&id, &extract_with(keyed)).into_bytes(),
+        );
+        all
+    };
+    let loaded = |all: &Files| {
+        let held = clyote_core::candidate::hold(
+            all.iter()
+                .map(|(relative, bytes)| (args.dir.join(relative), bytes.clone())),
+        );
+        let outcome =
+            crate::commands::load_pipeline_for_source(Some(&args.dir.join(&pipeline_relative)));
+        (held, outcome.map(drop))
+    };
+    let shown_names = |indexes: &[usize]| -> Vec<String> {
+        indexes
             .iter()
-            .map(|(relative, bytes)| (args.dir.join(relative), bytes.clone())),
-    );
-    crate::commands::load_pipeline_for_source(Some(&args.dir.join(&pipeline_relative)))
-        .map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
+            .map(|index| match &chosen[*index].stream.namespace {
+                Some(namespace) => format!("{namespace}/{}", chosen[*index].stream.name),
+                None => chosen[*index].stream.name.clone(),
+            })
+            .collect()
+    };
+    let may_dedup = args.write_mode.is_none() && dedupes && !changes;
+    let incremental: Vec<usize> = (0..chosen.len())
+        .filter(|index| may_dedup && chosen[*index].mode == "incremental")
+        .collect();
+    let key_of = |index: usize| {
+        if built_in && read_plan.tables[index].keyed() {
+            keys::Key::Usable
+        } else if built_in {
+            keys::Key::Absent
+        } else {
+            found[index].map_or(keys::Key::Absent, keys::of_manifest)
+        }
+    };
+    let mut keyed: Vec<usize> = incremental
+        .iter()
+        .copied()
+        .filter(|index| key_of(*index) == keys::Key::Usable)
+        .collect();
+    let mut unkept: Vec<usize> = incremental
+        .iter()
+        .copied()
+        .filter(|index| key_of(*index) == keys::Key::Unusable)
+        .collect();
+    let per_stream = destination_side
+        .as_ref()
+        .and_then(|side| clyote_core::destinations::registered(&side.id))
+        .is_some_and(|registered| {
+            registered
+                .contract
+                .allowed_fields()
+                .contains(&"stream_overrides")
+        });
+    let mut held_back = None;
+    if !per_stream && !keyed.is_empty() && keyed.len() != chosen.len() {
+        let others: Vec<usize> = (0..chosen.len())
+            .filter(|index| !keyed.contains(index))
+            .collect();
+        held_back = Some(keys::held_back(&shown_names(&keyed), &shown_names(&others)));
+        keyed.clear();
+    }
+    // The loader has the last word on what `append_deduped` takes: a stream it refuses is
+    // appended. A Pipeline that is wrong for another reason is refused below, as written.
+    if !keyed.is_empty() && loaded(&with_pipeline(&keyed)).1.is_err() {
+        let mut taken = keyed.clone();
+        if per_stream {
+            taken.retain(|index| loaded(&with_pipeline(&[*index])).1.is_ok());
+        }
+        if !per_stream || loaded(&with_pipeline(&taken)).1.is_err() {
+            taken.clear();
+        }
+        unkept.extend(keyed.iter().filter(|index| !taken.contains(index)));
+        unkept.sort_unstable();
+        keyed = taken;
+    }
+    let files = with_pipeline(&keyed);
+    let every = !keyed.is_empty() && keyed.len() == chosen.len();
+    install::preflight(&args.dir, &files, &[id.as_str()], args.force, upgraded).map_err(refused)?;
+    let (held, outcome) = loaded(&files);
+    outcome.map_err(|failure| failure.0.iter().map(Problem::of).collect::<Vec<_>>())?;
     drop((held, held_manifest));
     let mut written: Vec<String> = files
         .iter()
@@ -1212,8 +1313,21 @@ fn create(
             repeats::warning(&side.id, &chosen, file)
         })
         .into_iter()
+        .chain(held_back)
+        .chain((!unkept.is_empty()).then(|| keys::refused(&shown_names(&unkept))))
+        .chain((may_dedup && read_plan.unread).then(|| keys::UNREAD.to_owned()))
         .chain(source_warning)
         .collect();
+    let write_mode = if every {
+        "append_deduped".to_owned()
+    } else {
+        write_mode
+    };
+    let keyed_alone = if every {
+        Vec::new()
+    } else {
+        shown_names(&keyed)
+    };
     let needs_control_place = destination_side
         .as_ref()
         .and_then(|side| clyote_core::destinations::registered(&side.id))
@@ -1239,6 +1353,7 @@ fn create(
         files: written,
         equivalent,
         write_mode: destination_side.as_ref().map(|_| write_mode),
+        keyed: keyed_alone,
         suggested,
         changes,
         by_column: !args.cursor.is_empty(),
