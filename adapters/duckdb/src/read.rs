@@ -132,7 +132,8 @@ pub(crate) fn open_reason(path: &Path, message: &str) -> String {
 /// Why the database at `path` cannot be used. A file that does not exist yet is made by the first
 /// run, with its folder. Nothing is changed.
 pub(crate) fn unreachable(path: &str) -> Option<String> {
-    let path = Path::new(path);
+    let path = crate::folder::from_home(path);
+    let path = Path::new(path.as_ref());
     match std::fs::metadata(path) {
         Ok(found) if found.is_dir() => Some(format!(
             "{} is a folder, not a database file.",
@@ -155,11 +156,10 @@ pub(crate) fn unreachable(path: &str) -> Option<String> {
 }
 
 /// Makes the folder of the database file, which DuckDB does not. A failure is left to the open,
-/// which says why. A path from the home directory is left to DuckDB.
+/// which says why.
 pub(crate) fn make_folder(path: &Path) {
-    if path.starts_with("~") {
-        return;
-    }
+    let written = path.to_str().map(crate::folder::from_home);
+    let path = written.as_deref().map_or(path, Path::new);
     if let Some(folder) = path
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())
