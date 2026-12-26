@@ -244,7 +244,7 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                 );
             } else {
                 if let Some(command) = &done.equivalent {
-                    clyote_runtime::outln!("{command}");
+                    clyote_runtime::outln!("The same without questions:\n  {command}");
                 }
                 match &done.planned {
                     Some(document) => clyote_runtime::out!("{}", plan_summary(&done, document)),
@@ -1380,7 +1380,11 @@ fn create(
         install::publish(&args.dir, &files).map_err(refused)?;
         None
     };
-    let equivalent = asked.then(|| equivalent_command(&args, &source_block, &destination_block));
+    // A source written from an address or a document is said with it: its id means nothing in
+    // another folder.
+    let drafted_from = (!matches!(origin, guided::Origin::Manifest(_))).then_some(&origin);
+    let equivalent =
+        asked.then(|| equivalent_command(&args, drafted_from, &source_block, &destination_block));
     let example = database::example_note(kind, &document, &manifest_relative);
     let notes = example
         .filter(|_| manifest.path.is_none())
@@ -1612,8 +1616,13 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 }
 
 /// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
-fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
-    format!("{} --yes", so_far(args, None, source, destination))
+fn equivalent_command(
+    args: &CreateArgs,
+    origin: Option<&guided::Origin>,
+    source: &Block,
+    destination: &Block,
+) -> String {
+    format!("{} --yes", so_far(args, origin, source, destination))
 }
 
 /// The command that gives the answers so far, for questions that end before the files are

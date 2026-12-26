@@ -24,6 +24,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A word that names no command and that people reach for (`load`, `init`, `sources`, `list sources`) is answered with the command it means.
 - `clyote validate NAME` is `clyote validate pipeline NAME`; it was refused as an unknown subcommand.
 - The MCP tool `create_pipeline` names its arguments (`destination_value: ["path=VALUE"]`) where it named the options of the command line, and a path refused as outside the working directory is named.
+- After `create pipeline`, the commands to run next stand under `Next:`, one line names the other files written (`README.md`, `product.lock`, `.gitignore`), and after the guided questions the command that says the same is introduced by `The same without questions:`; for a source written from a URL or a document it names that URL or document, not an id.
 - `clyote mcp install` of an entry that only reads ends with the whole command that lets the agent write and load, and `--allow-effects` without `--workdir` and `--audit-log` names both at once.
 - `clyote sample NAME --stream S` reads one stream of the Pipeline. `run --stream` says that `run` cannot run one stream yet, and what reads one.
 - `create manifest --records-path FIELD` takes the field alone where one stream is written.

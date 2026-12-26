@@ -6,6 +6,7 @@ use clyote_core::product::env;
 use clyote_runtime::config_location::{self, Location};
 use clyote_runtime::view;
 use serde_json::{Map, Value};
+use std::io::IsTerminal;
 use std::path::Path;
 
 /// The database file that will hold the rows of the Pipeline at `pipeline`, in full, for a
@@ -167,6 +168,36 @@ fn dotenv_flag(done: &Done) -> &'static str {
     }
 }
 
+/// The files written beside the manifest and the Pipeline, on one grey line: nobody asked for
+/// them by name.
+fn also_wrote(done: &Done) -> Option<String> {
+    let manifest_folder = done.manifest.rsplit_once('/').map(|(folder, _)| folder);
+    let mut others: Vec<&str> = done
+        .files
+        .iter()
+        .filter(|file| {
+            **file != done.manifest
+                && **file != done.pipeline
+                && !manifest_folder.is_some_and(|folder| file.starts_with(folder))
+        })
+        .map(|file| {
+            if file.starts_with("schemas/") {
+                "schemas/"
+            } else {
+                file
+            }
+        })
+        .collect();
+    others.dedup();
+    (!others.is_empty()).then(|| {
+        view::painted(
+            &format!("Also wrote: {}", others.join(", ")),
+            view::Tone::Dim,
+            std::io::stdout().is_terminal(),
+        )
+    })
+}
+
 /// Which file is which, and the commands that come next.
 pub(super) fn summary(done: &Done) -> String {
     let Done {
@@ -190,8 +221,9 @@ pub(super) fn summary(done: &Done) -> String {
     let setting = config_location::setting();
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     let flag = dotenv_flag(done);
+    let also = also_wrote(done).map_or_else(String::new, |line| format!("{line}\n"));
     let mut text = format!(
-        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{chosen}Next{place}, after a look at the values and secret references:\n  {CLI} sample {target}{flag}\n"
+        "{manifest:width$}  the source\n{pipeline:width$}  {joins}\n{also}{chosen}Next{place}:\n  {CLI} sample {target}{flag}\n"
     );
     if done.destination.is_some() {
         text.push_str(&format!("  {CLI} run {target}{flag}\n"));
@@ -233,6 +265,9 @@ pub(super) fn summary_steps(done: &Done) -> String {
         ),
         view::step_line_out("Wrote", pipeline, &format!("({joins})"))
     );
+    if let Some(line) = also_wrote(done) {
+        text.push_str(&format!("    {line}\n"));
+    }
     for line in chosen_lines(done).lines() {
         text.push_str(&format!("    {line}\n"));
     }
@@ -245,7 +280,7 @@ pub(super) fn summary_steps(done: &Done) -> String {
     let (target, why) = called(setting.as_deref(), &done.dir, name, pipeline);
     let flag = dotenv_flag(done);
     text.push_str(&format!(
-        "\n  Next{place}, after a look at the values and secret references:\n    {CLI} sample {target}{flag}\n"
+        "\n  Next{place}:\n    {CLI} sample {target}{flag}\n"
     ));
     if done.destination.is_some() {
         text.push_str(&format!("    {CLI} run {target}{flag}\n"));

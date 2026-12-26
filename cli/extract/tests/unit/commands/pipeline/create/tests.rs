@@ -407,6 +407,17 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
         "{text}"
     );
     assert!(text.contains(" sample support\n"), "{text}");
+    assert!(text.contains("\nNext in "), "{text}");
+    assert!(!text.contains("after a look"), "{text}");
+    // What else was written is said on one line.
+    let also = text
+        .lines()
+        .find(|line| line.starts_with("Also wrote: "))
+        .unwrap();
+    for file in [".gitignore", "README.md", "product.lock"] {
+        assert!(also.contains(file), "{text}");
+    }
+    assert!(!also.contains("pipeline.yaml"), "{text}");
     // The reference typed is the one the variable is read from, so it is still to set.
     assert!(
         text.contains(" run support\n\nSet before running, as environment variables"),
@@ -532,6 +543,13 @@ fn a_draft_whose_api_does_not_answer_is_written_only_when_the_person_says_so() {
     assert!(bundle.0.join("pipelines/shop/pipeline.yaml").is_file());
     let text = summary(&done);
     assert!(text.contains("it has no destination yet"), "{text}");
+    // The command to run again holds the address, not an id that another folder has no file of.
+    let command = done
+        .equivalent
+        .as_deref()
+        .expect("the equivalent command is printed");
+    assert!(command.contains(&format!("--url {URL}")), "{command}");
+    assert!(!command.contains("--source "), "{command}");
     assert!(!text.contains(" run shop"), "{text}");
 
     // With `--stream NAME=PATH` the URL is the base, as `create manifest` reads it.
