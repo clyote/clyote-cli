@@ -225,6 +225,7 @@ pub(crate) fn hosted_run_args(
         parallel: None,
         with_enrich: false,
         stage: None,
+        stream: Vec::new(),
         all: false,
         yes: false,
         parts: Vec::new(),
