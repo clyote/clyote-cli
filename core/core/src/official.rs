@@ -168,11 +168,11 @@ pub fn install(registry: Registry) {
     let _ = REGISTRY.set(registry);
 }
 
-/// The names and digests of the files of the version, as the record beside them lists them.
-fn recorded(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>> {
-    let folder = bundle.join(official.folder());
-    let bytes = crate::candidate::read(&folder.join(RECORD_FILE)).ok()?;
-    let record: Value = serde_json::from_slice(&bytes).ok()?;
+/// The names and digests of the files of the version, as the record `bytes` lists them; `None`
+/// when it does not list the version with its manifest.
+#[must_use]
+pub fn record_files(bytes: &[u8], official: &Official) -> Option<Vec<(String, String)>> {
+    let record: Value = serde_json::from_slice(bytes).ok()?;
     let entry = record["sources"][official.id.as_str()]["versions"]
         .as_array()?
         .iter()
@@ -187,6 +187,15 @@ fn recorded(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>>
         })
         .collect();
     files.filter(|files| files.iter().any(|(name, _)| name == "manifest.yaml"))
+}
+
+/// [`record_files`] of the record beside the files of the version.
+fn recorded(bundle: &Path, official: &Official) -> Option<Vec<(String, String)>> {
+    let folder = bundle.join(official.folder());
+    record_files(
+        &crate::candidate::read(&folder.join(RECORD_FILE)).ok()?,
+        official,
+    )
 }
 
 /// Whether the project at `bundle` holds every file of the version.

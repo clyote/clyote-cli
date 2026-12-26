@@ -52,7 +52,10 @@ fn published_config(bundle: &Path) -> bool {
 
 /// The newest version of `id` this program supports, when the registry can tell.
 fn newest(id: &str) -> Option<String> {
-    if switched_off() {
+    // A project read from a config location asks no registry either.
+    let published = config_location::loaded_root().is_some()
+        || std::env::var_os(env::CONFIG_SNAPSHOT).is_some_and(|value| !value.is_empty());
+    if switched_off() || published {
         return None;
     }
     super::source::newest_published(id)

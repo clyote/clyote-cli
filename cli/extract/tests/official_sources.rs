@@ -693,3 +693,23 @@ fn a_project_of_an_earlier_release_is_read_as_it_was() {
     let said = format!("{}{}", out(&output), err(&output));
     assert!(!said.contains("official"), "{said}");
 }
+
+/// A project read from a config location asks no registry, also not for the newest version of a
+/// source named with none.
+#[test]
+fn a_config_location_asks_no_registry_for_the_newest_version() {
+    let mirror = mirror(BASE);
+    let project = Project::new();
+    create(&mirror.url(), &project, "p", NEW);
+    project.change("p", NEW, "official:items");
+    let before = mirror.requests().len();
+    let location = format!("--config-location={}", project.0.display());
+    let output = clyote(&mirror.url(), &project, &["validate", &location, "p"]);
+    refused(&output, "CLY-SOURCE-OFFICIAL-UNVERSIONED");
+    assert!(
+        err(&output).contains("for example official:items@0.1.0"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(mirror.requests().len(), before);
+}
