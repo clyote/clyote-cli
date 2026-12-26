@@ -88,6 +88,8 @@ mod native_manifest_e2e;
 mod child_processes;
 #[path = "clyote_view_dedup.rs"]
 mod clyote_view_dedup;
+#[path = "deploy_examples.rs"]
+mod deploy_examples;
 #[path = "notify_local.rs"]
 mod notify_local;
 #[path = "official_sources.rs"]
