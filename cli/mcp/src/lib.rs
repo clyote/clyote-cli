@@ -512,6 +512,16 @@ fn address(text: String) -> Result<Address, String> {
     Ok(Address { text, location })
 }
 
+/// What `--allow-effects` without `--workdir` is told: with no audit log either, both are named
+/// at once.
+fn needs_workdir(has_audit_log: bool) -> &'static str {
+    if has_audit_log {
+        "--allow-effects needs --workdir DIR, so that you choose what the server may change."
+    } else {
+        "--allow-effects needs --workdir DIR, so that you choose what the server may change, and --audit-log FILE outside DIR, so that every call is recorded."
+    }
+}
+
 /// The working directory: `--workdir`, or the current directory for a server that only reads.
 fn open_workdir(cli: &Cli) -> Result<Workdir, String> {
     // Cursor's command-line agent starts the server in the project and leaves the name as it is.
@@ -523,7 +533,7 @@ fn open_workdir(cli: &Cli) -> Result<Workdir, String> {
         None if cli.server.allow_effects => {
             return Err(refusal(
                 WORKDIR_INVALID,
-                "--allow-effects needs --workdir DIR, so that you choose what the server may change.",
+                needs_workdir(cli.server.audit_log.is_some()),
             ));
         }
         None => (

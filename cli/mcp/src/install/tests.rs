@@ -722,6 +722,11 @@ fn effects_need_a_working_directory_and_a_log_outside_it() {
     command.server.allow_effects = true;
     let code = |command: &Install| install(&machine.host, command).unwrap_err().code;
     assert_eq!(code(&command), WORKDIR_INVALID);
+    // Both options that are missing are named at once.
+    assert_eq!(
+        install(&machine.host, &command).unwrap_err().message,
+        "--allow-effects needs --workdir DIR, so that you choose what the server may change, and --audit-log FILE outside DIR, so that every call is recorded."
+    );
     command.server.workdir = Some(PathBuf::from("."));
     assert_eq!(code(&command), AUDIT_LOG_REQUIRED);
     command.server.audit_log = Some(PathBuf::from("audit.jsonl"));
@@ -732,6 +737,41 @@ fn effects_need_a_working_directory_and_a_log_outside_it() {
     for part in ["--allow-effects", "--audit-log", "--workdir"] {
         assert!(written.contains(part), "{written}");
     }
+}
+
+#[test]
+fn an_entry_that_only_reads_ends_with_the_command_that_lets_the_agent_write() {
+    let machine = Machine::new("reads", &["cursor"]);
+    let mut command = add(Client::Cursor, false);
+    command.server.secret_env = vec!["ORDERS_API_KEY".to_owned()];
+    let outcome = install(&machine.host, &command).unwrap();
+    let root = machine.root.display();
+    let expected = format!(
+        "clyote mcp install cursor --workdir {root}/project --allow-effects --audit-log {root}/home/clyote-mcp-audit.jsonl --secret-env ORDERS_API_KEY --force"
+    );
+    assert_eq!(
+        outcome.lines[outcome.lines.len() - 2..],
+        [
+            "Your agent can read and check. To let it write and load:".to_owned(),
+            format!("  {expected}"),
+        ]
+    );
+    // The command as it is printed does what it says.
+    command.at.force = true;
+    command.server.workdir = Some(machine.root.join("project"));
+    command.server.allow_effects = true;
+    command.server.audit_log = Some(machine.root.join("home/clyote-mcp-audit.jsonl"));
+    let again = install(&machine.host, &command).unwrap();
+    assert!(
+        !again.lines.join("\n").contains("To let it write"),
+        "{:?}",
+        again.lines
+    );
+    assert!(
+        machine
+            .file("home/.cursor/mcp.json")
+            .contains("--allow-effects")
+    );
 }
 
 #[test]

@@ -23,6 +23,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `clyote` alone prints the three commands to start with and where the documentation is, in place of the whole list; the exit code is still 64. `--help` of a command lists the options every command takes under `Global options`, and `create pipeline --help` ends with two examples.
 - A word that names no command and that people reach for (`load`, `init`, `sources`, `list sources`) is answered with the command it means.
 - `clyote validate NAME` is `clyote validate pipeline NAME`; it was refused as an unknown subcommand.
+- `clyote mcp install` of an entry that only reads ends with the whole command that lets the agent write and load, and `--allow-effects` without `--workdir` and `--audit-log` names both at once.
 - `clyote sample NAME --stream S` reads one stream of the Pipeline. `run --stream` says that `run` cannot run one stream yet, and what reads one.
 - `create manifest --records-path FIELD` takes the field alone where one stream is written.
 - At every guided question of `create pipeline`, `?` explains it and `<` goes back to the one before; a wrong answer is offered the name it looks like, and when the questions end early the command with the answers so far is printed.
