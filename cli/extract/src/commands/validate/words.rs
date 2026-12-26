@@ -26,6 +26,9 @@ const NOTHING: &str = "There is no pipeline and no manifest to validate here.";
 pub(crate) struct ValidateArgs {
     #[command(subcommand)]
     kind: Option<ValidateKind>,
+    /// A pipeline, by its name or its file: `validate NAME` is `validate pipeline NAME`.
+    #[arg(value_name = "PIPELINE")]
+    name: Option<String>,
     /// The pipeline, or a part of it as PIPELINE.PART: extract, transform, enrich, a stage or a stream.
     #[arg(
         short = 's',
@@ -101,12 +104,14 @@ impl ValidateArgs {
 pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
     let json = args.json() || global_json;
     let done = match args.kind {
-        Some(_) if args.pipeline.is_some() || !args.select.is_empty() => Err(usage(
-            &format!(
-                "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
-            ),
-            json,
-        )),
+        Some(_) if args.pipeline.is_some() || args.name.is_some() || !args.select.is_empty() => {
+            Err(usage(
+                &format!(
+                    "name what to check after the word, as in `{CLI} validate pipeline PIPELINE`."
+                ),
+                json,
+            ))
+        }
         Some(ValidateKind::Pipeline {
             name,
             selector,
@@ -128,6 +133,10 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                 "`--pipeline` and `-s` both name the pipeline: give one.",
                 json,
             )),
+            Some(_) if args.name.is_some() => Err(usage(
+                "`--pipeline` and the name both name the pipeline: give one.",
+                json,
+            )),
             Some(mut path) => {
                 let written = [path.display().to_string()];
                 places(&written, json).and_then(|places| {
@@ -138,9 +147,9 @@ pub(crate) fn run(args: ValidateArgs, global_json: bool) -> ExitCode {
                 })
             }
             // A stage belongs to one pipeline, so the only one there is is checked.
-            None if args.stage.is_some() || !args.select.is_empty() => {
+            None if args.name.is_some() || args.stage.is_some() || !args.select.is_empty() => {
                 let name = PipelineName {
-                    name: None,
+                    name: args.name,
                     selector: Selector {
                         select: args.select,
                     },

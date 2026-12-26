@@ -53,12 +53,12 @@ says how, never what. Every command takes the global `--json`.
 | `clyote show run <run-id> [-s P]` | One run; the file of a run record works too. | nothing |
 | `clyote detect pagination <manifest> [--stream S]` | Probes how the API of a manifest pages and writes what it finds; `--plan` writes nothing. | the manifest |
 | `clyote infer schema <manifest>` | Infers each stream's schema from a sample of the API of a manifest; `--plan` writes nothing. | the manifest |
-| `clyote validate` | Checks everything in the project, offline: every pipeline with what it names and every manifest ([below](#clyote-validate)). | nothing |
+| `clyote validate` | Checks everything in the project, offline: every pipeline with what it names and every manifest ([below](#clyote-validate)). `clyote validate NAME` checks one pipeline, as `validate pipeline NAME`. | nothing |
 | `clyote validate pipeline [pipeline]` | One pipeline, with its source, destination and stages; `pipeline.stage` checks one stage. | nothing |
 | `clyote validate manifest [manifest]` | One manifest alone. | nothing |
 | `clyote validate project <file>` | One serve project and every pipeline it lists. | nothing |
 | `clyote check [pipeline] [--only source\|destination] [--notify] [--keyless-models] [--timeout-seconds N]` | Reaches the source and the destination of a pipeline. Each side is checked on its own, so one that fails does not hide the other. The source side reads a stream the pipeline selects, the manifest's check stream when it is selected and the first selected one otherwise, and names it. For an `enrich` stage with an [`ollama` or `chat_completions` model](../operations/enrich.md#enrich-with-a-local-model-experimental) it also asks the server whether it has the model, without a generation; `--only` leaves that out, and `--keyless-models` asks only a server that takes no key. `--notify` also sends one test to each target of [`notify`](../operations/notify.md). The `local`, `gcs`, `s3`, `azure_blob`, `bigquery` and `databricks` destinations have an access check. For a `duckdb` file or a database destination, `check` opens it, read only and with a short limit of time, and writes nothing. When it cannot be reached, the message names the path or `host:port` and the reason, and `check` exits 2; `--only source` leaves the destination out. For `clickhouse`, `check` asks only whether the server answers at its address. For any other type `check` says that the destination was not checked (`destination.status` is `not_checked` with `--json`), succeeds when the rest passed, and the first run proves the access. | nothing |
-| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema, going on past empty date windows to the first records and saying which dates it read; `--all` reads every record and prints it. | nothing |
+| `clyote sample [pipeline]` | Reads a few pages and checks them against the schema, going on past empty date windows to the first records and saying which dates it read; `--all` reads every record and prints it; `--stream NAME` reads that stream alone. | nothing |
 | `clyote run [pipeline]` | Runs a pipeline, a [part](#naming-a-pipeline-and-a-part) of one, or several. | the destination |
 | `clyote serve` | Who starts the runs depends on the form. `serve NAME` answers requests and starts no run on a timer: a scheduler or an orchestrator outside calls `POST /run`, and with `interval_seconds` a request with the header `x-cloudscheduler: true` repeats runs within its schedule period. `serve --serve-project FILE` keeps the `schedule` (in its `schedule_time_zone`) or `interval_seconds` of each pipeline the file lists and starts the runs itself ([schedules and time zones](../operations/cloud-run-scheduling.md#schedules-and-time-zones)). `serve NAME --rules FILE` runs a `transform` stage when an upstream pipeline commits. `--bind`, `--port` and `--max-active-runs` may come from `serve` of [`settings.yaml`](../operations/deployment-contract.md#shared-settings-settingsyaml). | the destination |
 | `clyote publish config [--to LOCATION] [--dir DIR] [--version N] [--plan] [--yes]` | Publishes the project as one new version, after validating every document; `--version N` makes an older version current again ([Publish a version](../operations/clyote-config-outside-image.md#publish-a-version), experimental). It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. The last line of a publication is the command that runs it. With `--json`, `version` is the number published and `compared_with` the number of the version compared with. | the config location |
@@ -130,7 +130,7 @@ that names both a stage and a stream is refused; write `orders.transform.<word>`
 `orders.extract.<word>` for the stream.
 
 A command takes only the parts it works on, and says so for any other: `run` takes `extract`, `transform`,
-`enrich` and stages, and cannot run one stream alone yet; `sample`, `status`, `show pipeline` and
+`enrich` and stages, and cannot run one stream alone yet (`sample --stream` reads one); `sample`, `status`, `show pipeline` and
 `validate pipeline` take a stage; `repair`, `reset state` and `ops repartition` take a stream; `export` takes a
 stage or a stream. An enrich part calls a model, so `run` needs `--with-enrich` with it.
 
@@ -592,7 +592,7 @@ The same look also tells you once a day, after another command, when something n
   the API to complete it, as said below. `--stream` is repeatable. Without it, `--url` is the address of
   one list: `--url https://<host>/v1/orders` writes the stream `orders` over the base URL `https://<host>/v1`,
   and says so. A URL with no path is refused then. With neither `--url` nor `--from-openapi` the command
-  writes nothing and says so; for the name of a published manifest it names `create pipeline --source NAME`. `--records-path NAME=FIELD.FIELD` and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
+  writes nothing and says so; for the name of a published manifest it names `create pipeline --source NAME`. `--records-path NAME=FIELD.FIELD` (with one stream, `FIELD` alone) and `--primary-key NAME=FIELD[,FIELD]` (repeatable) set what each
   named stream holds. A stream path may end in a query (`orders=orders?status=open`);
   `--param KEY=VALUE` adds a query parameter to every stream and `--header NAME=VALUE` a header to every
   request, each sent as written. A name that carries a credential is refused: use `--auth`.

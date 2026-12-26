@@ -41,7 +41,8 @@ pub(crate) struct CreateArgs {
     /// stream of the document is written.
     #[arg(long = "stream", value_name = "NAME=PATH")]
     pub(crate) stream: Vec<String>,
-    /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without
+    /// Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream,
+    /// FIELD alone. Repeatable; without
     /// it the response is read as the records, or as the document says. With --from-openapi, one
     /// stream must be written.
     #[arg(long = "records-path", value_name = "NAME=FIELD[.FIELD...]")]
@@ -592,7 +593,13 @@ pub(super) fn keys(
     problems: &mut Vec<Problem>,
 ) {
     for text in &args.records_path {
-        match pair("--records-path", "NAME=FIELD[.FIELD...]", text) {
+        // With one stream the field alone says enough. Its own name alone is a `=FIELD` forgotten.
+        let alone = at
+            .keys()
+            .next()
+            .filter(|name| at.len() == 1 && !text.contains('=') && *name != text)
+            .map(|name| (name.as_str(), text.as_str()));
+        match alone.map_or_else(|| pair("--records-path", "NAME=FIELD[.FIELD...]", text), Ok) {
             Ok((name, fields)) => {
                 let Some(&index) = at.get(name) else {
                     problems.push(unknown("--records-path", name));

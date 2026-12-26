@@ -430,18 +430,23 @@ fn a_pipeline_named_like_a_word_is_named_after_the_word() {
 }
 
 #[test]
-fn a_name_without_the_word_is_unknown() {
+fn a_name_without_the_word_is_a_pipeline() {
     let project = Project::empty();
     project.pipeline("orders");
 
-    let refused = project.run(&["validate", "orders"]);
-    assert_eq!(refused.code, Some(64), "{}", refused.all());
+    let named = project.run(&["validate", "orders"]);
+    assert_eq!(named.code, Some(0), "{}", named.all());
+    let worded = project.run(&["validate", "pipeline", "orders"]);
+    assert_eq!(named.stdout, worded.stdout, "{}", named.all());
+
+    let unknown = project.run(&["validate", "pay"]);
+    assert_eq!(unknown.code, Some(64), "{}", unknown.all());
     assert!(
-        refused.stderr.contains("unrecognized subcommand 'orders'"),
+        unknown.stderr.contains("no pipeline named `pay`"),
         "{}",
-        refused.all()
+        unknown.all()
     );
-    assert!(refused.stdout.is_empty(), "{}", refused.all());
+    assert!(unknown.stdout.is_empty(), "{}", unknown.all());
 }
 
 /// What `create pipeline` is given beside the source, for each source type it writes with no

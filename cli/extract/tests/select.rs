@@ -127,6 +127,15 @@ fn a_command_of_one_pipeline_refuses_two_and_a_part_it_does_not_take() {
         stream.all()
     );
 
+    let flag = project.run(&["run", "orders", "--stream", "pokemon"]);
+    assert_eq!(flag.code, Some(64), "{}", flag.all());
+    assert!(
+        flag.stderr
+            .contains("`sample PIPELINE --stream NAME` reads one"),
+        "{}",
+        flag.all()
+    );
+
     let unknown = project.run(&["run", "-s", "orders", "nothing"]);
     assert_eq!(unknown.code, Some(64), "{}", unknown.all());
     assert!(

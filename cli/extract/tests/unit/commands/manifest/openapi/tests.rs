@@ -313,3 +313,13 @@ fn a_stream_is_named_after_its_path_and_the_old_name_still_selects_it() {
     assert_eq!(manifest["streams"][0]["name"], "listopen");
     assert_eq!(manifest["streams"][1]["name"], "listsold");
 }
+
+#[test]
+fn with_one_stream_the_records_path_is_the_field_alone() {
+    let envelope = json!({"type": "object", "properties": {
+        "data": {"type": "array", "items": record()},
+    }});
+    let one = document(json!({"/orders": listing("orders", envelope)}));
+    let (manifest, _) = made("field-alone", &one, &["--records-path", "data"]);
+    assert_eq!(manifest["streams"][0]["records_path"], json!(["data"]));
+}

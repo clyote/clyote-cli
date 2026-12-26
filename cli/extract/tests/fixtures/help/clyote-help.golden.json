@@ -377,7 +377,7 @@
           "value_type": "key_value",
           "required": false,
           "repeatable": true,
-          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]. Repeatable; without it the response is read as the records, or as the document says. With --from-openapi, one stream must be written"
+          "help": "Where the records are inside a stream's response, NAME=FIELD[.FIELD...]; with one stream, FIELD alone. Repeatable; without it the response is read as the records, or as the document says. With --from-openapi, one stream must be written"
         },
         {
           "long": "--param",
@@ -1601,6 +1601,14 @@
       "effect": "none",
       "arguments": [
         {
+          "positional": "name",
+          "value_name": "PIPELINE",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "A pipeline, by its name or its file: `validate NAME` is `validate pipeline NAME`"
+        },
+        {
           "long": "--select",
           "short": "-s",
           "value_name": "PIPELINE[.PART]",
@@ -1918,6 +1926,14 @@
           "help": "With --all: the state an earlier full read printed, to read on from it"
         },
         {
+          "long": "--stream",
+          "value_name": "NAME",
+          "value_type": "string",
+          "required": false,
+          "repeatable": false,
+          "help": "Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME"
+        },
+        {
           "long": "--input",
           "value_name": "FILE",
           "value_type": "path",
@@ -1942,6 +1958,10 @@
         [
           "--all",
           "--show"
+        ],
+        [
+          "--all",
+          "--stream"
         ],
         [
           "--record",

@@ -72,6 +72,9 @@ pub(crate) struct RunArgs {
     /// Run one stage alone, over what is committed: no extraction.
     #[arg(long, value_name = "NAME", hide = true)]
     pub(super) stage: Option<String>,
+    /// Refused with what to do instead: `sample` reads one stream, `run` does not.
+    #[arg(long, value_name = "NAME", hide = true)]
+    stream: Vec<String>,
     /// Run every pipeline of the project, one after the other. Asks at a terminal and needs --yes
     /// elsewhere.
     #[arg(long, conflicts_with_all = ["name", "select", "pipeline"])]
@@ -242,7 +245,11 @@ impl RunArgs {
             .parts
             .iter()
             .all(|part| matches!(part, Part::Extract | Part::Tool(Tool::Transform)));
-        if self.parallel.is_some() && !extracts {
+        if !self.stream.is_empty() {
+            Some(
+                "`run` cannot run one stream alone yet: it reads every stream the Pipeline selects. `sample PIPELINE --stream NAME` reads one.",
+            )
+        } else if self.parallel.is_some() && !extracts {
             Some(
                 "`--parallel` sets how the extraction runs: a transform or enrich part alone extracts nothing.",
             )

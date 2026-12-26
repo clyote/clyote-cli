@@ -54,6 +54,21 @@ fn sample_show_prints_the_rows_it_read() {
     let value: serde_json::Value = serde_json::from_str(&sample(&["--json"])).unwrap();
     assert_eq!(value["shown_records"].as_array().unwrap().len(), 2);
     assert_eq!(value["shown_records"][0]["record"]["name"], "bulbasaur");
+
+    // One stream alone, and a name the Pipeline does not select is refused, not ignored.
+    assert!(sample(&["--stream", "pokemon"]).contains("bulbasaur"));
+    let refused = Command::new(env!("CARGO_BIN_EXE_clyote-extract"))
+        .current_dir(&pipelines)
+        .args(["sample", "pipeline.yaml", "--stream", "berries", "--replay"])
+        .arg(&recording)
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        said.contains("selects no stream `berries`. It selects: pokemon."),
+        "{said}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

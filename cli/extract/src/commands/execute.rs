@@ -70,6 +70,9 @@ pub(crate) struct SampleArgs {
     /// With --all: the state an earlier full read printed, to read on from it.
     #[arg(long, value_name = "FILE", requires = "all")]
     pub(crate) state: Option<std::path::PathBuf>,
+    /// Read this one stream of the Pipeline alone: NAME or NAMESPACE/NAME.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["all", "stage"])]
+    stream: Option<String>,
     /// Sample one stage instead of the source: what its SQL gives over the rows committed now.
     #[arg(long, value_name = "NAME", hide = true, conflicts_with_all = ["pages", "all", "record", "replay"])]
     pub(crate) stage: Option<String>,
@@ -102,6 +105,8 @@ struct Exercise<'a> {
     args: &'a ExecutionArgs,
     check: bool,
     pages: usize,
+    /// The one stream of `sample --stream`.
+    stream: Option<&'a str>,
 }
 
 /// A report, the records kept to be shown and the names of the streams by source index.
@@ -173,6 +178,7 @@ pub(crate) fn sample(args: SampleArgs, json: bool) -> ExitCode {
         args: &args.execution,
         check: false,
         pages: args.pages,
+        stream: args.stream.as_deref(),
     };
     finish(&exercise, args.show)
 }
@@ -183,6 +189,7 @@ pub(crate) fn check(args: &ExecutionArgs) -> Result<String, ExitCode> {
         args,
         check: true,
         pages: 1,
+        stream: None,
     };
     let _ = clyote_core::more_pages::take();
     let _ = clyote_core::sources::warnings::take();
@@ -401,6 +408,7 @@ fn exercise_pipeline<H: HttpPort, S: SecretPort>(
     let mut clock = SystemClock::default();
     let mut loaded = super::load_executable_source_pipeline_with_ports(
         args.pipeline.as_deref(),
+        exercise.stream,
         clyote_core::LoadScope::All,
         http,
         secrets,
