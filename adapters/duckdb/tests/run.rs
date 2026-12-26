@@ -2962,3 +2962,51 @@ fn protection_is_recorded_at_the_first_commit() {
     assert_ne!(committed.protect_key_check, first_check);
     assert!(committed.pending.is_none());
 }
+
+/// Two streams that would share a table are refused before a row is taken: the first answer of
+/// the source is the last one asked for, and no table is made.
+#[test]
+fn two_streams_of_one_table_name_are_refused_before_the_first_row() {
+    clyote_duckdb::register().unwrap();
+    let workspace = Workspace::new("one-table");
+    let database = workspace.dir.join("out.duckdb");
+    let source = workspace.dir.join("source.yaml");
+    let pipeline = workspace.dir.join("pipeline.yaml");
+    let destination = workspace.dir.join("destination.yaml");
+    let second = "  - name: Items\n    path: items\n    records_path: [results]\n    schema:\n      type: object\n      properties:\n        id: {type: integer}\n        name: {type: string}\n      required: [id, name]\n";
+    std::fs::write(&source, format!("{SOURCE}{second}")).unwrap();
+    std::fs::write(
+        &pipeline,
+        "id: items-pipeline\nstreams:\n  - name: items\n    sync_mode: full_refresh\n  - name: Items\n    sync_mode: full_refresh\nconfig: {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &destination,
+        format!(
+            "type: duckdb\npath: {:?}\ntable_prefix: clyote\nwrite_mode: overwrite\nschema:\n  type: object\n  properties:\n    id: {{type: integer}}\n    name: {{type: string}}\n",
+            database.to_string_lossy()
+        ),
+    )
+    .unwrap();
+    let loaded = fixture_pipeline::load(&source, &pipeline, &destination)
+        .unwrap_or_else(|failure| panic!("configuration invalid: {failure:?}"));
+    let mut control = clyote_duckdb::DuckDbControlStore::open(&database).unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let outcome = run(&loaded, &mut control, &requests, "attempt-1");
+    assert!(
+        !matches!(&outcome, Ok((manifest, _)) if manifest.status == TerminalStatus::Succeeded),
+        "{outcome:?}"
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 1, "{outcome:?}");
+    let tables: i64 = control
+        .connection()
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM duckdb_tables() WHERE lower(table_name) = 'clyote_items'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 0);
+}
