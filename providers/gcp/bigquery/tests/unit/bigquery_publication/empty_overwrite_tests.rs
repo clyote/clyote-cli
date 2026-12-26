@@ -8,14 +8,14 @@ use clyote_core::commit::{
 use serde_json::json;
 use std::collections::VecDeque;
 
-const RUN: &str = "guard-run";
-const ATTEMPT: &str = "guard-attempt";
+pub(super) const RUN: &str = "guard-run";
+pub(super) const ATTEMPT: &str = "guard-attempt";
 const FIRST: &str = "[null,\"populated\"]";
 const SECOND: &str = "[null,\"empty\"]";
 const POINTER: &str = "example-bucket/_clyote/control/pipelines/conn/commit-pointer.json";
-type Client = BigQueryRestClient<FakeBigQueryHttp, FakeBigQueryAuth>;
+pub(super) type Client = BigQueryRestClient<FakeBigQueryHttp, FakeBigQueryAuth>;
 
-fn now() -> DateTime<Utc> {
+pub(super) fn now() -> DateTime<Utc> {
     DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
         .unwrap()
         .to_utc()
@@ -33,7 +33,7 @@ fn config(mode: &str, guard: Option<bool>) -> crate::bigquery_planner::Destinati
     crate::bigquery_planner::DestinationConfig::parse(&document).unwrap()
 }
 
-fn claim(keys: &[&str]) -> (GcsObjectStore<FakeStorage>, u64, u64) {
+pub(super) fn claim(keys: &[&str]) -> (GcsObjectStore<FakeStorage>, u64, u64) {
     let mut store = GcsObjectStore::new("example-bucket".into(), FakeStorage::default());
     let mut inputs = test_manifest_inputs();
     inputs.destination_type = "bigquery".into();
@@ -115,21 +115,21 @@ fn setup_responses(
     responses
 }
 
-fn job_id() -> String {
+pub(super) fn job_id() -> String {
     crate::bigquery_planner::query_job_id(RUN, ATTEMPT, "publish").unwrap()
 }
 
-fn submitted() -> BigQueryHttpResponse {
+pub(super) fn submitted() -> BigQueryHttpResponse {
     ok(json!({"jobReference":{"jobId":job_id()}})
         .to_string()
         .into_bytes())
 }
 
-fn done() -> BigQueryHttpResponse {
+pub(super) fn done() -> BigQueryHttpResponse {
     ok(br#"{"status":{"state":"DONE"}}"#.to_vec())
 }
 
-fn publish(
+pub(super) fn publish(
     client: &mut Client,
     store: &mut GcsObjectStore<FakeStorage>,
     config: &crate::bigquery_planner::DestinationConfig,

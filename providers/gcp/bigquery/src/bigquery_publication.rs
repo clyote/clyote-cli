@@ -89,29 +89,33 @@ fn additive_target_flags<S: CommitControlPort>(
     plan: &PublicationPlan,
     timeout: Duration,
 ) -> Result<Vec<bool>, BigQueryApiError> {
-    let (schema, format) = config
-        .output_identity()
-        .map_err(|_| BigQueryApiError::InvalidRequest)?;
-    let output = clyote_core::mapping::OutputIdentity { schema, format };
-    let document = config
-        .output_schema()
-        .map_err(|_| BigQueryApiError::InvalidRequest)?;
-    // Best effort, as on the object path: a document that does not hash to the identity is not
-    // recorded, and the views of this pipeline then stay strict.
-    clyote_core::destinations::signals::swallowed_commit(
-        crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
-        "record_output_schema",
-        clyote_core::commit::record_external_output_schema(
-            store,
-            identity.pipeline_id,
-            &output,
-            &document,
-            timeout,
-        ),
-    );
+    let mut recorded = std::collections::BTreeSet::new();
     plan.stages
         .iter()
         .map(|stage| {
+            let config = config.for_stream(&stage.stream_key);
+            let (schema, format) = config
+                .output_identity()
+                .map_err(|_| BigQueryApiError::InvalidRequest)?;
+            let output = clyote_core::mapping::OutputIdentity { schema, format };
+            if recorded.insert(output.schema.clone()) {
+                let document = config
+                    .output_schema()
+                    .map_err(|_| BigQueryApiError::InvalidRequest)?;
+                // Best effort, as on the object path: a document that does not hash to the
+                // identity is not recorded, and the views of this pipeline then stay strict.
+                clyote_core::destinations::signals::swallowed_commit(
+                    crate::bigquery_control::BIGQUERY_DESTINATION_TYPE,
+                    "record_output_schema",
+                    clyote_core::commit::record_external_output_schema(
+                        store,
+                        identity.pipeline_id,
+                        &output,
+                        &document,
+                        timeout,
+                    ),
+                );
+            }
             crate::bigquery_control::stream_evolution_proof(
                 store,
                 identity.pipeline_id,
@@ -1093,6 +1097,9 @@ fn is_terminal_job_failure(error: BigQueryApiError) -> bool {
 #[cfg(test)]
 #[path = "../tests/unit/bigquery_publication/empty_overwrite_tests.rs"]
 mod empty_overwrite_tests;
+#[cfg(test)]
+#[path = "../tests/unit/bigquery_publication/stream_schema_tests.rs"]
+mod stream_schema_tests;
 #[cfg(test)]
 #[path = "../tests/unit/bigquery_publication/tests.rs"]
 mod tests;
