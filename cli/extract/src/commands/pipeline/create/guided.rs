@@ -221,6 +221,28 @@ fn looks_like_description(location: &str) -> bool {
         || path.contains("swagger")
 }
 
+/// The width a list of ids is laid out in: that of a narrow terminal.
+const LIST_WIDTH: usize = 80;
+
+/// `names` in columns, each read from top to bottom, as `ls` lists files.
+fn columns(names: &[String]) -> String {
+    let cell = names.iter().map(String::len).max().unwrap_or_default() + 2;
+    let per_row = ((LIST_WIDTH - 2) / cell).max(1);
+    let rows = names.len().div_ceil(per_row);
+    (0..rows)
+        .map(|row| {
+            let line: String = names
+                .iter()
+                .skip(row)
+                .step_by(rows)
+                .map(|name| format!("{name:cell$}"))
+                .collect();
+            format!("  {}", line.trim_end())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, Vec<Problem>> {
     let mut manifests = source::collect(&args.dir).map_err(refused)?;
     match source::published_index() {
@@ -231,12 +253,15 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
         )),
     }
     let named = source::named_with_stability(&manifests);
-    prompter.tell(&format!("Sources here: {}", named.join(", ")));
+    prompter.tell(&format!("Sources here:\n{}", columns(&named)));
+    if named.iter().any(|name| name.ends_with('*')) {
+        prompter.tell("* experimental");
+    }
     let known: Vec<String> = manifests.into_iter().map(|manifest| manifest.id).collect();
     let origin = ask(
         prompter,
         "Source: one of these ids, an OpenAPI document (file or URL), or the URL of one list of an API:",
-        "Where the rows come from: an id of the list above, the OpenAPI document of your API, or the address that answers one list of it, such as https://api.example.com/v1/orders.",
+        "Where the rows come from: an id of the list above (a part of a name lists the ids that hold it), the OpenAPI document of your API, or the address that answers one list of it, such as https://api.example.com/v1/orders.",
         "--source, --from-openapi or --url",
         |answer| {
             // `official:id@x.y.z` is one version of a published id.
@@ -248,11 +273,21 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
             } else if !answer.is_empty() && Path::new(answer).is_file() {
                 Ok(Origin::OpenApi(answer.to_owned()))
             } else {
-                Err(or_near(
-                    "not an id of the list, a file that exists or a URL",
-                    answer,
-                    known.iter().map(String::as_str),
-                ))
+                let part = answer.to_ascii_lowercase();
+                let holding: Vec<&str> = known
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|known| part.len() > 1 && known.contains(&part))
+                    .collect();
+                Err(if holding.is_empty() {
+                    or_near(
+                        "not an id of the list, a file that exists or a URL",
+                        answer,
+                        known.iter().map(String::as_str),
+                    )
+                } else {
+                    format!("Ids with `{part}` in the name: {}.", holding.join(", "))
+                })
             }
         },
     )?;

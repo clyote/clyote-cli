@@ -437,6 +437,33 @@ fn a_terminal_is_asked_for_the_name_the_source_and_the_destination() {
 
 #[cfg(feature = "localfs")]
 #[test]
+fn the_sources_stand_in_columns_and_a_part_of_a_name_lists_the_ids() {
+    let bundle = Bundle::new();
+    let mut script = Script::new(&[
+        ("Source:", &["ticke", "tickets"]),
+        ("Destination, or none", &["none"]),
+    ]);
+    create(bare(&bundle, &["support"]), &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let told = script.told.join("\n");
+    let list = told
+        .split_once("Sources here:\n")
+        .expect("the list is told")
+        .1;
+    let first = list.lines().next().unwrap();
+    assert!(
+        first.starts_with("  ") && first.len() <= 80 && !first.contains(", "),
+        "{told}"
+    );
+    assert!(
+        told.contains("  Ids with `ticke` in the name: tickets."),
+        "{told}"
+    );
+}
+
+#[cfg(feature = "localfs")]
+#[test]
 fn a_plan_says_what_would_be_written_and_writes_nothing() {
     let bundle = Bundle::new();
     let args = bundle.args(&[

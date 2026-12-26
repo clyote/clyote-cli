@@ -274,13 +274,14 @@ fn shadows(id: &str, bytes: &[u8]) -> bool {
         .is_some_and(|(_, shipped)| kind(bytes) != kind(shipped))
 }
 
-/// The ids of `manifests`, as the guided question names them: an experimental one with the word.
+/// The ids of `manifests`, as the guided question names them: an experimental one with the mark
+/// `*`, which the list explains.
 pub(crate) fn named_with_stability(manifests: &[SourceManifest]) -> Vec<String> {
     manifests
         .iter()
         .map(|manifest| {
             if manifest.stability() == Some("experimental") {
-                format!("{} (Experimental)", manifest.id)
+                format!("{}*", manifest.id)
             } else {
                 manifest.id.clone()
             }
