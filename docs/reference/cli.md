@@ -350,7 +350,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 |---|---|
 | `NAME` | The Pipeline's `id` and folder name. It names the state, so it is chosen, never derived. |
 | `--source <id>` | An id `list manifests` shows. A manifest the project already has under that id is used, and a source type is written from the one inside the program. Otherwise the [published manifest](#published-manifests) is taken: the Pipeline names it as `official:<id>@<version>`, its files are in `manifests/official/<id>/<version>/`, `product.lock` pins it, and one line says what was downloaded. With `--json`: `published_manifest` (`id`, `version`, `path`) for a download, and `source_manifest` (`manifest`, `version`, `origin`, `official` or `project`). `official:<id>` and `<id>@<version>` also take the published one. |
-| `--from-openapi FILE\|URL` | An OpenAPI 3 document. Its manifest is written under the Pipeline's name. |
+| `--from-openapi FILE\|URL` | An OpenAPI 3 document. Its manifest is written under the Pipeline's name, and its streams are named after their paths. Where it names no `https` server, `--url` gives the base URL of the API; at a terminal the command asks for it. |
 | `--url URL` | The URL of one list of an API, whose last path part names the stream unless `--stream NAME` does; or its base URL, with `--stream NAME=PATH`. Its manifest is written under the Pipeline's name. |
 | `--auth`, `--auth-header`, `--auth-param`, `--header NAME=VALUE` | With `--url`: as for `create manifest`. |
 | `--records-path FIELD[.FIELD]` | With `--url`: where the records are in a response, when it is not found. |
@@ -370,7 +370,7 @@ clyote create pipeline billing --from-openapi ./openapi.yaml --stream invoices -
 | `--yes` | Never ask. A missing required value is an error. |
 | `--plan` | Check everything, print the files that would be written and the Pipeline, and write nothing. |
 
-`--source`, `--from-openapi` and `--url` exclude each other. Without a terminal, or with `--yes`, one of
+`--source` excludes `--from-openapi` and `--url`; beside `--from-openapi`, `--url` is the base URL of the API. Without a terminal, or with `--yes`, one of
 them and the name are required. A manifest that already has the Pipeline's name is not written over
 without `--force`: at a terminal the command asks to use it. When the sample cannot be read, the command
 asks before it writes without one; without a terminal it exits 2 with `CLY-PIPELINE-SAMPLE-FAILED` and
@@ -623,7 +623,9 @@ The same look also tells you once a day, after another command, when something n
   over goes to stderr, one `openapi gap:` line each. A relative `servers[0].url` of a document read from
   an address is resolved against that address. It is written where the other form writes, under the
   same `--dir`, `--out`, `--plan` and `--force`, and ends by naming the next command. An address that
-  holds a credential is not requested: download the document and give the file. The other flags say
+  holds a credential is not requested: download the document and give the file. A stream is named after
+  the last part of its path (`orders` for `/v1/orders`), and by its `operationId` where two paths end
+  alike or `--stream` asks for that name. The other flags say
   what the document gets wrong or leaves out, under the rules they have with `--url`: `--url` is the
   base URL and replaces `servers`; `--auth` with `--auth-header` or `--auth-param` replaces the
   authentication the document declares; `--header`, `--param` and `--documentation` are added.

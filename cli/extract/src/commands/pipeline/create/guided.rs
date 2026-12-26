@@ -423,11 +423,15 @@ pub(crate) fn stream_name_of(path: &str) -> String {
     }
 }
 
-/// The draft of an OpenAPI document, under the Pipeline's name.
+/// The draft of an OpenAPI document, under the Pipeline's name. Where the document names no
+/// `https` server, the address of the API is `--url`, or asked for.
 fn draft_from_openapi(
+    args: &mut CreateArgs,
     location: &str,
     id: &str,
     prompter: &mut dyn Prompter,
+    asking: bool,
+    asked: &mut bool,
 ) -> Result<Vec<u8>, Vec<Problem>> {
     let fetched = if openapi::is_address(location) {
         openapi::check_address(location).map_err(refused)?;
@@ -440,9 +444,13 @@ fn draft_from_openapi(
         .as_ref()
         .map_or_else(|| PathBuf::from(location), |found| found.file.clone());
     let address = fetched.as_ref().map(|_| location);
-    let openapi::Draft { bytes, gaps, .. } =
-        openapi::bootstrap_manifest(&file, Some(id), address, &Default::default()).map_err(
-            |refusal| match refusal {
+    let drafted = |url: Option<&str>| {
+        let flags = manifest_create::CreateArgs {
+            base_url: url.map(str::to_owned),
+            ..Default::default()
+        };
+        openapi::bootstrap_manifest(&file, Some(id), address, &flags).map_err(|refusal| {
+            match refusal {
                 openapi::Refusal::Document(message) => vec![Problem::new(
                     "CLY-MANIFEST-INVALID",
                     "source",
@@ -450,12 +458,47 @@ fn draft_from_openapi(
                     format!("{location}: {message}"),
                 )],
                 openapi::Refusal::Flags(problems) => problems,
+            }
+        })
+    };
+    let mut draft = drafted(args.url.as_deref())?;
+    if asking && draft.gaps.iter().any(|gap| gap.starts_with("url_base:")) {
+        prompter.tell("The OpenAPI document names no https server.");
+        let (url, found) = ask(
+            prompter,
+            "Base URL of the API, such as https://api.example.com/v1:",
+            "The address every path of the document starts from. The API's documentation says it.",
+            "--url",
+            |answer| {
+                drafted(Some(answer))
+                    .map(|found| (answer.to_owned(), found))
+                    .map_err(|problems| {
+                        problems
+                            .iter()
+                            .map(|problem| problem.message.clone())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
             },
         )?;
-    for gap in gaps {
-        prompter.tell(&format!("openapi gap: {gap}"));
+        args.url = Some(url);
+        draft = found;
+        *asked = true;
     }
-    Ok(bytes)
+    for gap in &draft.gaps {
+        // Pagination is looked for when the API is read, and a cursor is a choice of later.
+        if gap.starts_with("pagination:") || gap.starts_with("cursor_sync:") {
+            continue;
+        }
+        if gap.starts_with("url_base:") {
+            prompter.tell(&format!(
+                "The OpenAPI document names no https server, so `base_url` in manifests/{id}/manifest.yaml is a placeholder: put the address of the API there before a run."
+            ));
+        } else {
+            prompter.tell(&format!("From the OpenAPI document: {gap}"));
+        }
+    }
+    Ok(draft.bytes)
 }
 
 /// The draft of the address of one list, as `create manifest` writes it.
@@ -886,7 +929,9 @@ pub(super) fn draft(
 ) -> Result<Drafted, Vec<Problem>> {
     let mut asked = false;
     let bytes = match origin {
-        Origin::OpenApi(location) => draft_from_openapi(location, id, prompter)?,
+        Origin::OpenApi(location) => {
+            draft_from_openapi(args, location, id, prompter, asking, &mut asked)?
+        }
         Origin::Url(url) => draft_from_url(args, url, id, prompter, asking, &mut asked)?,
         Origin::Manifest(_) => return Err(refused("a manifest that exists is not drafted")),
     };

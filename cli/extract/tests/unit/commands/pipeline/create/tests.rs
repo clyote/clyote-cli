@@ -1341,3 +1341,63 @@ fn questions_that_end_early_leave_the_command_with_the_answers_so_far() {
     assert!(!command.contains("--yes"), "{command}");
     assert!(!bundle.0.join("pipelines").exists());
 }
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_document_with_no_https_server_asks_the_base_url_of_the_api() {
+    let bundle = Bundle::new();
+    let file = bundle.0.join("shop.json");
+    std::fs::write(
+        &file,
+        json!({
+            "openapi": "3.0.0",
+            "info": {"title": "shop", "version": "1"},
+            "components": {"securitySchemes": {
+                "key": {"type": "apiKey", "in": "header", "name": "X-Key"},
+            }},
+            "paths": {"/orders": {"get": {"operationId": "listOrders", "responses": {"200": {
+                "description": "ok",
+                "content": {"application/json": {"schema": {"type": "array", "items": {
+                    "type": "object", "properties": {"id": {"type": "string"}},
+                }}}},
+            }}}}},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    // With the key unset the API is not asked: nothing leaves this machine.
+    let mut script = Script::new(&[
+        (
+            "Base URL of the API",
+            &["http://api.example.com/", "https://api.example.com/v1"],
+        ),
+        ("then press Enter", &["skip"]),
+        ("destination format", &["parquet"]),
+    ]);
+    let location = file.to_string_lossy().into_owned();
+    let args = bare(
+        &bundle,
+        &[
+            "shop",
+            "--from-openapi",
+            &location,
+            "--destination",
+            "local",
+        ],
+    );
+    create(args, &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let manifest = std::fs::read_to_string(bundle.0.join("manifests/shop/manifest.yaml")).unwrap();
+    assert!(
+        manifest.contains("base_url: https://api.example.com/v1/"),
+        "{manifest}"
+    );
+    assert!(manifest.contains("name: orders"), "{manifest}");
+    let told = script.told.join("\n");
+    assert!(told.contains("names no https server"), "{told}");
+    assert!(
+        !told.contains("pagination:") && !told.contains("cursor_sync"),
+        "{told}"
+    );
+}

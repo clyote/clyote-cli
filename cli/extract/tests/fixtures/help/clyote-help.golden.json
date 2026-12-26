@@ -110,7 +110,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH: the manifest is written first"
+          "help": "The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH: the manifest is written first. With --from-openapi: the base URL of the API, where the document names no https server"
         },
         {
           "long": "--auth",
@@ -322,10 +322,6 @@
         [
           "--from-openapi",
           "--source"
-        ],
-        [
-          "--from-openapi",
-          "--url"
         ],
         [
           "--interactive",

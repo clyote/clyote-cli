@@ -60,10 +60,11 @@ pub(crate) struct CreateArgs {
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
     source: Option<String>,
     /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.
-    #[arg(long = "from-openapi", value_name = "FILE|URL", conflicts_with = "url")]
+    #[arg(long = "from-openapi", value_name = "FILE|URL")]
     from_openapi: Option<String>,
     /// The URL of one list of an API, with --stream NAME, or its base URL, with --stream NAME=PATH:
-    /// the manifest is written first.
+    /// the manifest is written first. With --from-openapi: the base URL of the API, where the
+    /// document names no https server.
     #[arg(long, value_name = "URL")]
     url: Option<String>,
     /// With --url: how the API authenticates a request. Default none.
@@ -1650,6 +1651,9 @@ fn so_far(
         }
         Some(guided::Origin::OpenApi(location)) => {
             parts.push(format!("--from-openapi {}", shown(location)));
+            if let Some(url) = &args.url {
+                parts.push(format!("--url {}", shown(url)));
+            }
         }
         _ => {
             let asked = match origin {

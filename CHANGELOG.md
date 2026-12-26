@@ -17,6 +17,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `schema` of a transform output is optional: left out, the table has the columns its SQL gives.
 - The guided questions of `create pipeline` ask, for a stream that can read either way, `Each run: everything again, or only what is new?`; everything again stays the default.
 - `create pipeline` of your own API that takes a key does it in one run at a terminal: it asks for the key without showing it and writes it to `.env` (added to `.gitignore`), or waits while you put it there, and then reads the API.
+- `create pipeline --from-openapi` of a document that names no `https` server asks for the base URL of the API, or takes it from `--url`, where it wrote a placeholder before.
 - At every guided question of `create pipeline`, `?` explains it and `<` goes back to the one before; a wrong answer is offered the name it looks like, and when the questions end early the command with the answers so far is printed.
 - The guided questions show what the manifest says of a value, take a list with commas and the name of an environment variable alone for a secret (`STRIPE_KEY` is `env:STRIPE_KEY`), and offer a database file named after the Pipeline.
 - The report of `run` says where each incremental stream began to read (`89 rows read since 2026-12-19`), and `--json` and the MCP tool `run` list it under `read_since`.
@@ -25,6 +26,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Changed
 
+- A manifest written from an OpenAPI document names each stream after its path (`orders`, not the `operationId` `listorders`); `--stream listorders` still selects it under that name, and manifests already written keep theirs.
 - `clyote create pipeline` writes an incremental stream that has a primary key with `write_mode: append_deduped`, one row for each key, where the destination has it; before, it wrote `append`, and every record read again added a row. `--write-mode append` asks for the old behaviour. A warning names a stream that has a key and is appended all the same. Pipelines that exist do not change.
 - DuckDB, PostgreSQL, MySQL, SQL Server, Redshift, Snowflake and ClickHouse write each stream's table with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A source whose streams differ no longer needs one Pipeline per stream. A Pipeline with `output.schema` works as before, and a table that exists keeps its columns.
 - An empty stream is refused only when there are rows to protect. A table, view or tab that does not exist or has no row is written empty. A refusal names the stream and ends with `empty_overwrite_rejected` at every destination (DuckDB gave `execution_failed`, Databricks `empty_overwrite`).
