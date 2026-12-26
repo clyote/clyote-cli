@@ -482,9 +482,11 @@ clyote create pipeline pokemon --source pokeapi@0.1.0 --yes                    #
   (`CLY-SOURCE-OFFICIAL-EDITED`). To change one, [copy it](#copying-a-published-manifest) into a
   manifest of your own.
 
-- **Services.** `clyote serve`, a run whose config is read from a [config location](../operations/clyote-config-outside-image.md),
-  and a command with `CLYOTE_SOURCES_DOWNLOAD=off` in its environment never download: the manifest is
-  published with the config (`CLY-SOURCE-OFFICIAL-MISSING` when it is not there).
+- **Services.** `clyote serve` and a run whose config is read from a [config location](../operations/clyote-config-outside-image.md)
+  never download, and with `CLYOTE_SOURCES_DOWNLOAD=off` no Pipeline causes a download: the manifest is
+  published with the config (`CLY-SOURCE-OFFICIAL-MISSING` when it is not there). With the variable, a
+  command that names a published source itself (`create pipeline --source`, `create manifest --from`,
+  `show manifest`, `list manifests`) still reads the registry.
 
 `clyote list manifests` lists what is published and what the project holds, and `clyote show manifest <id>`
 reads one without writing anything, for a look first. When the project holds a version and no manifest
