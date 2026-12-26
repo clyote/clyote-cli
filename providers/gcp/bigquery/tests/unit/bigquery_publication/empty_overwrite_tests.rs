@@ -244,6 +244,37 @@ fn bigquery_overwrite_refuses_to_empty_a_table_with_rows_before_any_effect() {
     }
 }
 
+/// `numRows` does not count the rows still in the streaming buffer.
+#[test]
+fn bigquery_overwrite_refuses_to_empty_a_table_with_rows_in_its_streaming_buffer() {
+    let config = config("overwrite", None);
+    let (mut store, generation, fence) = claim(&[FIRST, SECOND]);
+    let mut table = owned_by_scoped(
+        config.table_definition(&["id".into()]).unwrap(),
+        "legacy",
+        "conn",
+    );
+    table["numRows"] = json!("0");
+    table["streamingBuffer"] = json!({"estimatedRows":"2","estimatedBytes":"64"});
+    let mut client = BigQueryRestClient::new(
+        FakeBigQueryHttp {
+            responses: VecDeque::from([ok(table.to_string().into_bytes())]),
+            ..Default::default()
+        },
+        FakeBigQueryAuth,
+    );
+    let result = publish(
+        &mut client,
+        &mut store,
+        &config,
+        generation,
+        fence,
+        vec![input(&config, FIRST, &[42]), input(&config, SECOND, &[])],
+    );
+    assert_eq!(result, Err(BigQueryApiError::EmptyOverwriteRejected));
+    assert_eq!(client.http.requests.len(), 1, "the table is only read");
+}
+
 #[test]
 fn bigquery_overwrite_takes_an_empty_stream_for_a_table_with_no_row() {
     for mode in ["overwrite", "overwrite_deduped"] {

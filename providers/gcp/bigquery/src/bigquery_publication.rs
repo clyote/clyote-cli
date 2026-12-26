@@ -804,9 +804,12 @@ impl<H, A> BigQueryRestClient<H, A> {
                 &target.table,
                 window.remaining()?,
             )?;
-            // A table that answers without a row count is taken to have rows.
-            if found.is_some_and(|table| table.get("numRows").and_then(Value::as_str) != Some("0"))
-            {
+            // Only a sure "no rows" goes on. A table that answers without a row count is taken to
+            // have rows, and so is one with a streaming buffer, whose rows `numRows` leaves out.
+            if found.is_some_and(|table| {
+                table.get("numRows").and_then(Value::as_str) != Some("0")
+                    || table.get("streamingBuffer").is_some()
+            }) {
                 clyote_core::destinations::note_empty_overwrite(stream, "its table", true);
                 return Err(BigQueryApiError::EmptyOverwriteRejected);
             }
