@@ -868,7 +868,7 @@
           "value_type": "string",
           "required": true,
           "repeatable": false,
-          "help": "The id of a manifest under `manifests/`"
+          "help": "The id of a manifest under `manifests/`, or `official:ID@VERSION` for a published one"
         },
         {
           "long": "--dir",

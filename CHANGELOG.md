@@ -38,6 +38,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 ### Fixed
 
 - A `duckdb` destination makes the missing folder of its file.
+- The command `remove pipeline` suggests for its manifest is one that works: `remove manifest official:<id>@<version>` removes a published version no Pipeline uses, with its files and its entries in `product.lock`. `remove manifest` of a copy made with `create manifest <name> --from` takes the files the copy brought.
 - When a destination cannot be opened or written, the error names the path or `host:port` and the reason of the system: a missing folder, a file open in another program, no permission, nothing answers, a host name not found, a refused password. The password is never shown.
 - `clyote explain` knows every code the program prints.
 - A `cursor_path` or `next_url_path` that meets a list reads the item at the position it names (`[data, boards, "0", items_page, cursor]`), as `records_path` does; before, every read ended after its first page without a word. A path that asks a list for a name now stops the run with `CLY-EXECUTION-CURSOR-PATH-LIST`.

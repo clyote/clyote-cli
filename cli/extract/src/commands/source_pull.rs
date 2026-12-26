@@ -569,9 +569,16 @@ fn as_copy(mut published: Published, name: &str) -> Result<Published, Refusal> {
     }
     entry["copied_from"] = json!(origin);
     entry["license"] = json!("Apache-2.0");
-    // Under another name the copy is no published id, and has no published versions.
+    // Under another name the copy is no published id, and has no published versions. The names
+    // of its files are kept for `remove manifest`.
     if renamed {
         entry["versions"] = json!([]);
+        let names: Vec<&str> = published
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect();
+        entry["copied_files"] = json!(names);
     }
     let record = json!({"schema_version": 1, "sources": {name: entry}});
     published.record = format!(
