@@ -270,6 +270,8 @@ clyote create pipeline orders
 
 It asks for what the flags do not give: the source (a manifest the project or the binary has, an OpenAPI
 document, or the URL of one list of an API), the values its manifest requires, and the destination.
+For a stream of an API that can be read either way it asks whether each run reads everything again, the
+default, or only what is new (`--mode incremental` without a prompt).
 For a document or a URL it writes the manifest first: it reads one page, finds where the records are,
 looks for the pagination and the schema of up to three streams, says what it tried and found, and
 shows the count and the field names of a sample (the values only if you ask, as they can hold personal

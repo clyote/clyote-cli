@@ -1195,3 +1195,48 @@ fn a_cursor_that_cannot_be_ranked_is_appended_and_said() {
         "{said}"
     );
 }
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_person_is_asked_whether_each_run_reads_only_what_is_new() {
+    for (answer, mode, flag) in [("", "full_refresh", false), ("new", "incremental", true)] {
+        let bundle = Bundle::new();
+        let mut script = answering(&[""]);
+        script.answers.push((
+            "Each run: everything again, or only what is new?",
+            vec![answer],
+        ));
+        let done = create(bare(&bundle, &[]), &mut script, true)
+            .map_err(|p| p[0].text())
+            .unwrap();
+        assert!(
+            script
+                .asked
+                .iter()
+                .any(|q| q == "Each run: everything again, or only what is new? [everything again]"),
+            "{:?}",
+            script.asked
+        );
+        assert!(
+            written(&bundle).contains(&format!("sync_mode: {mode}\n")),
+            "{answer}"
+        );
+        let command = done.equivalent.expect("the equivalent command is printed");
+        assert_eq!(command.contains(" --mode incremental"), flag, "{command}");
+    }
+    // A mode given as a flag is not asked again.
+    let bundle = Bundle::new();
+    let mut script = answering(&[""]);
+    create(
+        bare(&bundle, &["--mode", "full_refresh"]),
+        &mut script,
+        true,
+    )
+    .map_err(|p| p[0].text())
+    .unwrap();
+    assert!(
+        script.asked.iter().all(|q| !q.starts_with("Each run")),
+        "{:?}",
+        script.asked
+    );
+}

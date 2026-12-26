@@ -557,6 +557,7 @@ fn create(
     }
     let asking = !args.yes && terminal;
     let (id, mut asked) = guided::name(&args, prompter, asking)?;
+    let named_at_terminal = asked;
     if !valid_document_id(&id) {
         return Err(vec![Problem::new(
             "CLY-PIPELINE-ID-INVALID",
@@ -1000,6 +1001,35 @@ fn create(
         args.mode.as_deref(),
         &mut chosen,
     );
+    // Asked of a person who answers the questions and chose no mode; a database has its own.
+    let walking = asking
+        && (named_at_terminal || chosen_at_terminal || destination_asked || args.interactive);
+    if walking
+        && !built_in
+        && args.mode.is_none()
+        && !args.stream.iter().any(|request| request.contains(':'))
+    {
+        let can: Vec<usize> = (0..chosen.len())
+            .filter(|index| {
+                let modes = &chosen[*index].stream.modes;
+                chosen[*index].mode != "incremental"
+                    && modes.iter().any(|mode| mode == "incremental")
+            })
+            .collect();
+        if !can.is_empty() && guided::only_new(prompter, &chosen, &can)? {
+            for index in &can {
+                chosen[*index].mode = "incremental".to_owned();
+                // The command that says the same without questions.
+                if let Some(request) = args.stream.get_mut(*index) {
+                    request.push_str(":incremental");
+                }
+            }
+            if args.stream.is_empty() {
+                args.mode = Some("incremental".to_owned());
+            }
+            asked = true;
+        }
+    }
     let reads = database::Reads {
         kind,
         changes,

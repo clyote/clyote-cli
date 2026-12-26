@@ -5,6 +5,7 @@
 //! The manifest is drafted and read in a scratch folder (see `probe`), through the functions
 //! behind `create manifest`, `detect pagination` and `infer schema`, so a failure
 //! or an interrupt leaves no file in the bundle.
+use super::super::selection::Chosen;
 use super::super::{
     Problem,
     interactive::Prompter,
@@ -252,6 +253,35 @@ pub(super) fn destination(prompter: &mut dyn Prompter) -> Result<Option<String>,
             "none" => Ok(None),
             id if available.contains(&id) => Ok(Some(id.to_owned())),
             _ => Err("not a destination of the list".to_owned()),
+        },
+    )
+}
+
+/// Whether each run reads only what is new, asked where the streams at `can`, of those `chosen`,
+/// read either way.
+pub(super) fn only_new(
+    prompter: &mut dyn Prompter,
+    chosen: &[Chosen],
+    can: &[usize],
+) -> Result<bool, Vec<Problem>> {
+    if can.len() < chosen.len() {
+        let names: Vec<&str> = can
+            .iter()
+            .map(|index| chosen[*index].stream.name.as_str())
+            .collect();
+        prompter.tell(&format!(
+            "These streams can read only what is new: {}. The others are read in full on each run.",
+            names.join(", ")
+        ));
+    }
+    ask(
+        prompter,
+        "Each run: everything again, or only what is new? [everything again]",
+        "--mode",
+        |answer| match answer {
+            "" | "everything" | "everything again" => Ok(false),
+            "new" | "only what is new" => Ok(true),
+            _ => Err("answer `everything` or `new`".to_owned()),
         },
     )
 }
