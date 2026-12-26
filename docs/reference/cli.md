@@ -67,10 +67,15 @@ says how, never what. Every command takes the global `--json`.
 | `clyote query NAME "SELECT ..."` | One SELECT over the committed tables ([below](#clyote-query), experimental). | nothing |
 | `clyote repair pipeline.stream --from A --to B` | Extracts a past period again; `--plan` says what it would do, `--abandon ID` ends one repair. | the destination |
 | `clyote reset state pipeline.stream` | Releases the committed state of one stream. It asks at a terminal and needs `--yes` elsewhere; `--plan` writes nothing. `clyote reset state pipeline --start-over` starts the whole Pipeline over after its control records moved or were lost. | the state |
-| `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing |
+| `clyote update [--dir DIR]` | Only looks for newer versions, of the program and of the published sources the project names ([below](#clyote-update)). | nothing but `update.json` in your cache folder ([the daily line](../operations/upgrading.md#the-daily-line)) |
 
 The project is the directory `--dir` names, default the current directory, with `manifests/` and
 `pipelines/` as its children.
+
+A command that loads a Pipeline naming a [published manifest](#published-manifests) the project
+lacks (`validate`, `check`, `sample`, `run`, `show pipeline` and the others) downloads it first into
+`manifests/official/<id>/<version>/` and keeps the digests of its files in `product.lock`. "Offline"
+and "nothing" above are of a project that holds its sources.
 
 ## Config location
 

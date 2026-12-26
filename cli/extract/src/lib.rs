@@ -152,17 +152,17 @@ enum Command {
     ///
     /// The word after `validate` says what is checked: a pipeline with the source and destination
     /// it names, a manifest alone, or a serve project with every pipeline it lists. Without a word,
-    /// every pipeline and every manifest under manifests/ is checked. Nothing is read from the
-    /// network or a cloud.
+    /// every pipeline and every manifest under manifests/ is checked. A published source the
+    /// project lacks is downloaded first; otherwise nothing is read from the network or a cloud.
     Validate(ValidateArgs),
-    /// Reach a pipeline's source and destination, writing nothing.
+    /// Reach a pipeline's source and destination, writing no data.
     Check {
         #[command(flatten)]
         name: PipelineName,
         #[command(flatten)]
         args: CheckArgs,
     },
-    /// Read a few pages and check their schema, writing nothing.
+    /// Read a few pages and check their schema, writing no data.
     Sample {
         #[command(flatten)]
         name: PipelineName,
@@ -318,7 +318,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -326,7 +326,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["source_manifest:writes"],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -374,7 +374,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -398,7 +398,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -406,7 +406,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -414,7 +414,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -422,7 +422,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -430,7 +430,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -446,7 +446,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -454,7 +454,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "run_record:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -466,7 +466,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -478,7 +478,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::WritesFiles,
             effect_flags: &[],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -486,7 +486,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "serve_project:reads", "manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -494,7 +494,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -510,7 +510,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["serve_project:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -518,7 +518,12 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "destination_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[("--record", Effect::WritesFiles)],
-            reaches: &[Reach::Source, Reach::Destination],
+            reaches: &[
+                Reach::Source,
+                Reach::Destination,
+                Reach::Registry,
+                Reach::Registry,
+            ],
             unavailable_feature: None,
         },
         Ann {
@@ -526,7 +531,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[("--record", Effect::WritesFiles)],
-            reaches: &[Reach::Source],
+            reaches: &[Reach::Source, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -534,7 +539,12 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
             effect_flags: &[],
-            reaches: &[Reach::Source, Reach::Destination],
+            reaches: &[
+                Reach::Source,
+                Reach::Destination,
+                Reach::Registry,
+                Reach::Registry,
+            ],
             unavailable_feature: None,
         },
         Ann {
@@ -558,7 +568,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -566,7 +576,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[("--out", Effect::WritesFiles)],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -574,7 +584,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -582,7 +592,12 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::WritesDestination,
             effect_flags: &[],
-            reaches: &[Reach::Source, Reach::Destination],
+            reaches: &[
+                Reach::Source,
+                Reach::Destination,
+                Reach::Registry,
+                Reach::Registry,
+            ],
             unavailable_feature: None,
         },
         Ann {
@@ -590,7 +605,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads"],
             effect: Effect::ChangesState,
             effect_flags: &[],
-            reaches: &[Reach::Destination],
+            reaches: &[Reach::Destination, Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
@@ -602,7 +617,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             ],
             effect: Effect::ChangesState,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         // The forwarding commands carry the strongest effect of the executable they start: what
@@ -636,7 +651,7 @@ pub(crate) const COMMAND_ANNOTATIONS: &[clyote_runtime::help::CommandAnnotation]
             takes_documents: &["pipeline:reads", "source_manifest:reads"],
             effect: Effect::None,
             effect_flags: &[],
-            reaches: &[],
+            reaches: &[Reach::Registry, Reach::Registry],
             unavailable_feature: None,
         },
         Ann {
