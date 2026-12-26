@@ -38,6 +38,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 ### Fixed
 
 - A `duckdb` destination makes the missing folder of its file.
+- `list manifests` shows a published version the project holds once, not a second time as `registry`.
 - `clyote update` also names a published source that 0.1.x downloaded into `manifests/<id>/` with no `registry.json`.
 - The line about a newer version is said once when `run` runs several pipelines, after all of them, and not after `ops completions`, `enrich completions` or `transform serve`.
 - `help --json` lists `registry` in the `reaches` of the commands that can read the published sources, and the help of `validate`, `check` and `sample`, and the MCP hints of `validate` and `show_pipeline`, say what these commands do when the project lacks a published source.

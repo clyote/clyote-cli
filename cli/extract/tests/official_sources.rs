@@ -528,6 +528,21 @@ fn list_and_show_say_a_version_the_project_holds_is_official() {
     assert_eq!(row["manifest"], OLD);
     assert_eq!(row["version"], "0.1.0");
     assert_eq!(row["path"], "manifests/official/items/0.1.0/manifest.yaml");
+    // With the registry read, the held id is listed once: `registry` is what the project lacks.
+    let listed = done(clyote(
+        &mirror.url(),
+        &project,
+        &["--json", "list", "manifests"],
+    ));
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let origins: Vec<&Value> = listed["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|source| source["id"] == "items")
+        .map(|source| &source["origin"])
+        .collect();
+    assert_eq!(origins, ["official"], "{listed}");
     let shown = done(clyote(
         &registry::unreachable(),
         &project,
