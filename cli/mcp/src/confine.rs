@@ -288,11 +288,18 @@ impl Workdir {
         text: &str,
         argument: &str,
     ) -> Result<PathBuf, Refusal> {
+        // The file is named: a Pipeline inside can name a destination that is not. An address
+        // is not, which can hold a password.
         let outside = || {
+            let path = if text.contains("://") {
+                "The path".to_owned()
+            } else {
+                format!("`{}`", text.escape_debug())
+            };
             Refusal::new(
                 PATH_OUTSIDE,
                 argument,
-                "The path leaves the working directory the server was started with.",
+                format!("{path} leaves the working directory the server was started with."),
             )
         };
         if text.is_empty() || text.contains('\0') {
@@ -777,6 +784,15 @@ mod tests {
         ] {
             assert_eq!(code(workdir.file(text, "/p")), PATH_OUTSIDE, "{text}");
         }
+        let said = |text: &str| workdir.file(text, "/p").unwrap_err().message;
+        assert_eq!(
+            said("../outside/secret.yaml"),
+            "`../outside/secret.yaml` leaves the working directory the server was started with."
+        );
+        assert_eq!(
+            said("postgres://user:made-up@db/x"),
+            "The path leaves the working directory the server was started with."
+        );
     }
 
     #[cfg(unix)]
