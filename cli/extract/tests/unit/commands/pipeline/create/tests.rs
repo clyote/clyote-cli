@@ -1102,8 +1102,12 @@ fn streams_unlike_each_other_are_created_into_warehouses_and_spreadsheets() {
             .map_err(|p| format!("{destination}: {}", p[0].text()))
             .unwrap();
         let pipeline = written(&bundle);
+        // `target_schema:` is a setting of the destination; the key looked for is `schema:`.
         assert!(
-            !pipeline.contains("schema:") && !pipeline.contains("stream_schemas"),
+            !pipeline
+                .lines()
+                .any(|line| line.trim_start().starts_with("schema:"))
+                && !pipeline.contains("stream_schemas"),
             "{destination}: the manifest declares the columns: {pipeline}"
         );
     }

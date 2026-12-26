@@ -97,7 +97,9 @@ fn unlike_streams_are_published_each_into_a_table_of_its_own_columns() {
             of_stream.table_definition(&primary_key).unwrap(),
             of_stream.staging_definition(&primary_key).unwrap(),
         ] {
+            // The table is not there, so it is created.
             let table = owned_by_scoped(definition, "legacy", "conn");
+            responses.push_back(status(404));
             responses.push_back(ok(table.to_string().into_bytes()));
         }
         responses.push_back(ok(br#"{"insertErrors":[]}"#.to_vec()));
@@ -237,7 +239,8 @@ fn unlike_streams_are_collected_each_with_its_own_columns() {
     let batches = stager.batches.borrow();
     assert_eq!(batches[0].2[0]["email"], json!("a@b.c"));
     assert_eq!(batches[1].2[0]["kind"], json!("login"));
-    assert_eq!(batches[1].2[0]["event_id"], json!(2));
+    // An integer goes to BigQuery as text, which keeps every digit.
+    assert_eq!(batches[1].2[0]["event_id"], json!("2"));
 }
 
 #[test]
