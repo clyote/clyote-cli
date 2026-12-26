@@ -1240,3 +1240,104 @@ fn a_person_is_asked_whether_each_run_reads_only_what_is_new() {
         script.asked
     );
 }
+
+#[cfg(feature = "localfs")]
+#[test]
+fn a_question_takes_words_and_offers_a_near_name() {
+    let bundle = Bundle::new();
+    let data = format!("{}/data", bundle.0.display());
+    let mut script = Script::new(&[("api_key", &["TICKETS_KEY"])]);
+    script.answers.push((
+        "Destination, or none",
+        vec!["local", "loca"], // answered from the end
+    ));
+    script.answers.push(("start_date", vec!["2026-01-01"]));
+    script
+        .answers
+        .push(("destination format", vec!["parquet", "parqet"]));
+    let mut args = bundle.args(&[]);
+    args.destination = None;
+    args.destination_value = vec![format!("path={data}")];
+    create(args, &mut script, true)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    let told = script.told.join("\n");
+    assert!(
+        told.contains("not a destination of the list. Did you mean local?"),
+        "{told}"
+    );
+    assert!(told.contains("Did you mean parquet?"), "{told}");
+    assert!(told.contains("For example: 2026-01-31"), "{told}");
+    // The name of the variable alone is the reference to it.
+    let text = written(&bundle);
+    assert!(text.contains("api_key: env:TICKETS_KEY"), "{text}");
+}
+
+#[cfg(feature = "duckdb")]
+#[test]
+fn a_person_is_offered_a_database_file_named_after_the_pipeline() {
+    let bundle = Bundle::new();
+    let mut script = answering(&[""]);
+    let done = create(
+        bare(
+            &bundle,
+            &["support", "--source", "tickets", "--destination", "duckdb"],
+        ),
+        &mut script,
+        true,
+    )
+    .map_err(|p| p[0].text())
+    .unwrap();
+    assert!(
+        script
+            .asked
+            .iter()
+            .any(|q| q == "destination path (string; required) [support.duckdb]:"),
+        "{:?}",
+        script.asked
+    );
+    assert!(written(&bundle).contains("path: support.duckdb"));
+    assert!(done.equivalent.is_some());
+}
+
+/// A terminal whose input ends at the question that names `at`.
+struct Ends {
+    at: &'static str,
+    script: Script,
+}
+
+impl Prompter for Ends {
+    fn ask(&mut self, question: &str) -> Option<String> {
+        if question.contains(self.at) {
+            return None;
+        }
+        self.script.ask(question)
+    }
+    fn tell(&mut self, line: &str) {
+        self.script.tell(line);
+    }
+}
+
+#[cfg(feature = "localfs")]
+#[test]
+fn questions_that_end_early_leave_the_command_with_the_answers_so_far() {
+    let bundle = Bundle::new();
+    let mut ends = Ends {
+        at: "start_date",
+        script: Script::new(&[("api_key", &["TICKETS_KEY"])]),
+    };
+    let mut stepping = Stepping::new(&mut ends);
+    let text = refusal(create(bundle.args(&[]), &mut stepping, true));
+    assert!(text.contains("input ended"), "{text}");
+    let command = stepping.so_far().expect("a command");
+    assert!(
+        command.starts_with("clyote create pipeline support --source tickets"),
+        "{command}"
+    );
+    assert!(
+        command.contains("--source-secret api_key=env:TICKETS_KEY"),
+        "{command}"
+    );
+    assert!(!command.contains("--yes"), "{command}");
+    assert!(!bundle.0.join("pipelines").exists());
+}

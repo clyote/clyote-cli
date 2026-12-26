@@ -79,7 +79,13 @@ pub(super) fn manifests_of(
             "manifests/{id}/manifest.yaml of this project has the id of a published source. Take the published one, {}{id}, instead?",
             official::PREFIX
         );
-        takes_published = terminal.is_some_and(|asked| super::guided::confirm(asked, &question));
+        takes_published = terminal.is_some_and(|asked| {
+            super::guided::confirm(
+                asked,
+                &question,
+                "y downloads the published source and uses it; n reads the file of this project.",
+            )
+        });
         if !takes_published {
             warning = Some(format!(
                 "manifests/{id}/manifest.yaml of this project is used: `--source {}{id}` takes the published one.",

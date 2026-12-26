@@ -1,6 +1,6 @@
 //! The values nobody gave on the command line: the question at a terminal, the reference written
 //! for a required secret, and the lines that say what is left to set.
-use super::super::interactive::{Prompter, ask_with_attempts};
+use super::super::interactive::{Prompter, ask_with_attempts, or_near};
 use super::{Block, Done, Problem, check_block, choices, plain, typed};
 use crate::commands::values::{Role, ValueDescription};
 use clyote_core::execution::valid_secret_reference;
@@ -127,6 +127,73 @@ pub(super) fn put_answer(
     block.put(value, given);
 }
 
+/// The database file a person is offered, named after the pipeline: `orders.duckdb`.
+pub(super) fn database_file(
+    role: Role,
+    kind: &str,
+    value: &ValueDescription,
+    pipeline: &str,
+) -> Option<Value> {
+    if role != Role::Destination {
+        return None;
+    }
+    let destination = clyote_core::destinations::registered(kind)?;
+    (destination.contract.database_file_setting() == Some(value.name.as_str()))
+        .then(|| json!(format!("{pipeline}.{kind}")))
+}
+
+/// What is told before the question of a value: what its manifest says of it, and how an answer
+/// looks.
+fn told_of(value: &ValueDescription, offered: bool) -> Vec<String> {
+    let mut lines: Vec<String> = value
+        .description
+        .iter()
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|text| !text.is_empty())
+        .collect();
+    if value.secret {
+        return lines;
+    }
+    if value.kind.starts_with("array") {
+        lines.push("Separate several with commas.".to_owned());
+    }
+    let format = value.rules.get("format").and_then(Value::as_str);
+    let example = match &value.suggestion {
+        Some(Value::Array(items)) => Some(items.iter().map(plain).collect::<Vec<_>>().join(", ")),
+        Some(suggested) => Some(plain(suggested)),
+        None if format == Some("date") => Some("2026-01-31".to_owned()),
+        None if format == Some("date-time") => Some("2026-01-31T00:00:00Z".to_owned()),
+        None => None,
+    };
+    if !offered && let Some(example) = example {
+        lines.push(format!("For example: {example}"));
+    }
+    lines
+}
+
+/// Whether `text` reads as the name of an environment variable and not as a secret: capitals,
+/// digits and `_`, with a `_` wherever there is a digit.
+fn names_a_variable(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_uppercase())
+        && text.len() <= 80
+        && text
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && (text.contains('_') || !text.chars().any(|c| c.is_ascii_digit()))
+}
+
+/// A list written as `a, b` for a value that is one.
+fn listed(kind: &str, answer: &str) -> Option<Value> {
+    (kind.starts_with("array") && !answer.starts_with('[')).then(|| {
+        answer
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(|item| Value::String(item.to_owned()))
+            .collect()
+    })
+}
+
 /// Ask for one value; a secret is asked as a reference. An empty answer takes `fallback`.
 pub(super) fn ask_value(
     prompter: &mut dyn Prompter,
@@ -136,7 +203,7 @@ pub(super) fn ask_value(
 ) -> Result<Option<Value>, String> {
     let choices = choices(value);
     let what = if value.secret {
-        "reference to the secret (env:NAME or projects/P/secrets/S/versions/V)"
+        "the environment variable that holds it, NAME or env:NAME, or a reference projects/P/secrets/S/versions/V"
     } else {
         choices.as_deref().unwrap_or(&value.kind)
     };
@@ -159,7 +226,23 @@ pub(super) fn ask_value(
         "input ended before {} was answered; give {}",
         value.name, value.flag
     );
-    ask_with_attempts(prompter, &question, &eof, |answer| {
+    for line in told_of(value, fallback.is_some()) {
+        prompter.tell(&format!("  {line}"));
+    }
+    let help = if value.secret {
+        format!(
+            "Only the name of the variable is written into the file, never the secret. Give the secret to a run in that environment variable, or as a NAME=value line of `.env`. Without questions: {}",
+            value.flag
+        )
+    } else {
+        format!(
+            "The `{}` setting of the {}. Without questions: {}",
+            value.name,
+            role.as_str(),
+            value.flag
+        )
+    };
+    ask_with_attempts(prompter, &question, &help, &eof, |answer| {
         if answer.is_empty() {
             return match fallback {
                 Some(found) => Ok(Some(found.clone())),
@@ -170,14 +253,27 @@ pub(super) fn ask_value(
         if value.secret {
             return if valid_secret_reference(answer) {
                 Ok(Some(Value::String(answer.to_owned())))
+            } else if names_a_variable(answer) {
+                Ok(Some(Value::String(format!("env:{answer}"))))
             } else {
-                Err("a secret is a reference, never the secret itself".to_owned())
+                Err(
+                    "this takes the name of the variable that holds the secret, such as STRIPE_API_KEY, never the secret itself"
+                        .to_owned(),
+                )
             };
         }
-        let given =
-            typed(&value.kind, answer).map_err(|expected| format!("expected {expected}"))?;
+        let given = match listed(&value.kind, answer) {
+            Some(list) => list,
+            None => {
+                typed(&value.kind, answer).map_err(|expected| format!("expected {expected}"))?
+            }
+        };
         match value.rules.get("enum").and_then(Value::as_array) {
-            Some(allowed) if !allowed.contains(&given) => Err(format!("expected {what}")),
+            Some(allowed) if !allowed.contains(&given) => Err(or_near(
+                format!("expected {what}"),
+                answer,
+                allowed.iter().filter_map(Value::as_str),
+            )),
             _ => Ok(Some(given)),
         }
     })

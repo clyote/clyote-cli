@@ -3,7 +3,7 @@
 //! table is read by.
 use super::super::{
     Problem,
-    interactive::{Prompter, ask_with_attempts},
+    interactive::{Prompter, ask_with_attempts, or_near},
     probe::Scratch,
     selection::{Chosen, Offered},
 };
@@ -136,12 +136,19 @@ pub(super) fn ask_reading(
     ask_with_attempts(
         prompter,
         question,
+        "tables: every row on each run. new: the rows added or changed since the last run, told by a column such as updated_at. changes: each insert, update and delete, from the database's log.",
         "input ended before the question was answered; give --cursor NAME=COLUMN, or --source-value replication_method=standard or =cdc",
         |answer| match answer {
             "" | "tables" => Ok(Reading::Tables),
             "new" => Ok(Reading::New),
             "changes" if changes_offered => Ok(Reading::Changes),
-            _ => Err(expected.to_owned()),
+            written => Err(or_near(
+                expected,
+                written,
+                ["tables", "new", "changes"]
+                    .into_iter()
+                    .filter(|word| changes_offered || *word != "changes"),
+            )),
         },
     )
     .map_err(refused)
@@ -347,6 +354,7 @@ fn ask_column(
             shown(stream),
             columns.join(", ")
         ),
+        "The column whose value grows when a row is added or changed, such as updated_at or an id that counts up.",
         "input ended before the question was answered; give --cursor NAME=COLUMN",
         |answer| {
             if answer.is_empty()
@@ -358,7 +366,13 @@ fn ask_column(
                 .iter()
                 .find(|column| *column == answer)
                 .cloned()
-                .ok_or_else(|| format!("one of {}", columns.join(", ")))
+                .ok_or_else(|| {
+                    or_near(
+                        format!("one of {}", columns.join(", ")),
+                        answer,
+                        columns.iter().map(String::as_str),
+                    )
+                })
         },
     )
     .map_err(refused)
@@ -707,6 +721,7 @@ pub(super) fn ask_tables(
     let chosen = ask_with_attempts(
         prompter,
         "Tables to read, separated by commas; empty for all:",
+        "The tables to copy, as they are listed above. An empty answer takes every one.",
         "input ended before the question was answered; give --stream",
         |answer| {
             let names: Vec<String> = answer
@@ -730,7 +745,11 @@ pub(super) fn ask_tables(
                 })
             });
             match unknown {
-                Some(unknown) => Err(format!("{unknown} is not a table of the list")),
+                Some(unknown) => Err(or_near(
+                    format!("{unknown} is not a table of the list"),
+                    unknown,
+                    tables.iter().map(String::as_str),
+                )),
                 None => Ok(names),
             }
         },

@@ -7,7 +7,7 @@
 //! while the files are held in memory at their paths, and only then are they installed. With
 //! `--plan` nothing is written.
 use super::install;
-use super::interactive::{Prompter, Terminal};
+use super::interactive::{Prompter, Stepping, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
 mod by_id;
@@ -21,8 +21,8 @@ mod reading;
 mod repeats;
 mod told;
 use fill::{
-    ToFill, ask_value, fallback, fill_secrets, put_answer, read_expiries, suggestion,
-    unmatched_expiries, written_secrets,
+    ToFill, ask_value, database_file, fallback, fill_secrets, put_answer, read_expiries,
+    suggestion, unmatched_expiries, written_secrets,
 };
 pub(crate) use guided::{split_url, stream_name_of};
 use reading::with_schema_defaults;
@@ -50,7 +50,7 @@ use std::{
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
 const RECORD_AS: [&str; 3] = ["json", "fields", "flat"];
 
-#[derive(clap::Args, Debug)]
+#[derive(clap::Args, Clone, Debug)]
 pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(value_name = "PIPELINE")]
@@ -181,7 +181,16 @@ struct Done {
 
 pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
     let terminal = std::io::stdin().is_terminal();
-    match create(args, &mut Terminal, terminal) {
+    let mut at_terminal = Terminal;
+    let mut stepping = Stepping::new(&mut at_terminal);
+    // Once more for each step back: nothing is written before the last question is answered.
+    let outcome = loop {
+        let outcome = create(args.clone(), &mut stepping, terminal);
+        if !stepping.again() {
+            break outcome;
+        }
+    };
+    match outcome {
         Ok(done) => {
             if json {
                 let mut report = serde_json::json!({
@@ -246,6 +255,9 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
         }
         Err(problems) => {
             print_problems(&problems, json);
+            if !json && let Some(command) = stepping.so_far() {
+                eprintln!("\nThe answers so far, as a command to run again:\n  {command}");
+            }
             ExitCode::from(EXIT_NOT_STARTED)
         }
     }
@@ -585,11 +597,14 @@ fn create(
             file.display()
         )));
     }
+    let none = Block::default();
+    prompter.keep(so_far(&args, None, &none, &none));
     // The source: a manifest of the bundle, a source type, the published manifest of the id, or one
     // drafted now. The bundle's own manifest wins. Under the id of a source type, a manifest of
     // another kind would make the id mean two things, so it is refused until one is renamed.
     let (origin, chosen_at_terminal) = guided::origin(&args, &id, prompter, asking)?;
     asked |= chosen_at_terminal;
+    prompter.keep(so_far(&args, Some(&origin), &none, &none));
     let mut to_fill = Vec::new();
     // The version of the registry this command downloaded, to be written with the pipeline.
     let mut downloaded = None;
@@ -668,6 +683,7 @@ fn create(
     if destination_asked {
         args.destination = guided::destination(prompter)?;
         asked |= args.destination.is_some();
+        prompter.keep(so_far(&args, Some(&origin), &none, &none));
     }
     let (mut replaces_rows, mut dedupes) = (false, false);
     let destination_side = match &args.destination {
@@ -825,15 +841,30 @@ fn create(
             .collect();
         if asking && (!wanted.is_empty()) && (args.interactive || !missing.is_empty()) {
             for value in wanted {
-                let fallback = fallback(role, &side.id, value, &missing);
+                let fallback = fallback(role, &side.id, value, &missing)
+                    .or_else(|| database_file(role, &side.id, value, &id));
                 if let Some(given) =
                     ask_value(prompter, role, value, fallback.as_ref()).map_err(refused)?
                 {
+                    let block = match role {
+                        Role::Source => &mut source_block,
+                        Role::Destination => &mut destination_block,
+                    };
                     put_answer(role, &side.id, value, given, block, &mut to_fill);
                     asked = true;
+                    prompter.keep(so_far(
+                        &args,
+                        Some(&origin),
+                        &source_block,
+                        &destination_block,
+                    ));
                 }
             }
         } else if !asking {
+            let block = match role {
+                Role::Source => &mut source_block,
+                Role::Destination => &mut destination_block,
+            };
             for value in wanted {
                 if let Some(found) = suggestion(role, value) {
                     block.put(value, found.clone());
@@ -899,6 +930,12 @@ fn create(
                 asked = true;
             }
         }
+        prompter.keep(so_far(
+            &args,
+            Some(&origin),
+            &source_block,
+            &destination_block,
+        ));
     }
     let changes = database::reads_changes(&source_block.config);
 
@@ -966,6 +1003,12 @@ fn create(
             args.stream =
                 database::ask_tables(prompter, &source_side.id, &manifest.bytes, &source_block)?;
             asked = true;
+            prompter.keep(so_far(
+                &args,
+                Some(&origin),
+                &source_block,
+                &destination_block,
+            ));
         }
         let offered = if args.stream.is_empty() && !declared.is_empty() {
             declared
@@ -1028,6 +1071,12 @@ fn create(
                 args.mode = Some("incremental".to_owned());
             }
             asked = true;
+            prompter.keep(so_far(
+                &args,
+                Some(&origin),
+                &source_block,
+                &destination_block,
+            ));
         }
     }
     let reads = database::Reads {
@@ -1321,6 +1370,9 @@ fn create(
         files
             .get(Path::new(&pipeline_relative))
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+    } else if prompter.abandoned() {
+        // Stepped back: this run of the questions writes nothing.
+        return Err(Vec::new());
     } else {
         install::publish(&args.dir, &files).map_err(refused)?;
         None
@@ -1558,14 +1610,56 @@ fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
 
 /// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
 fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) -> String {
+    format!("{} --yes", so_far(args, None, source, destination))
+}
+
+/// The command that gives the answers so far, for questions that end before the files are
+/// written: run again, it asks for the rest. `origin` is where the source comes from, once known.
+fn so_far(
+    args: &CreateArgs,
+    origin: Option<&guided::Origin>,
+    source: &Block,
+    destination: &Block,
+) -> String {
     let mut parts = vec![
         "clyote create pipeline".to_owned(),
         quote(args.name.as_deref().unwrap_or_default()),
-        format!(
-            "--source {}",
-            quote(args.source.as_deref().unwrap_or_default())
-        ),
     ];
+    // An address that holds a credential is not repeated.
+    let shown = |address: &str| {
+        if clyote_core::authoring::address_holds_credential(address) {
+            "URL".to_owned()
+        } else {
+            quote(address)
+        }
+    };
+    match origin {
+        Some(guided::Origin::Url(url)) => {
+            parts.push(format!("--url {}", shown(url)));
+            for (flag, given) in [
+                ("--auth", &args.auth),
+                ("--auth-header", &args.auth_header),
+                ("--auth-param", &args.auth_param),
+                ("--records-path", &args.records_path),
+            ] {
+                if let Some(given) = given {
+                    parts.push(format!("{flag} {}", quote(given)));
+                }
+            }
+        }
+        Some(guided::Origin::OpenApi(location)) => {
+            parts.push(format!("--from-openapi {}", shown(location)));
+        }
+        _ => {
+            let asked = match origin {
+                Some(guided::Origin::Manifest(asked)) => Some(asked),
+                _ => None,
+            };
+            if let Some(source) = args.source.as_ref().or(asked) {
+                parts.push(format!("--source {}", quote(source)));
+            }
+        }
+    }
     if let Some(id) = &args.destination {
         parts.push(format!("--destination {}", quote(id)));
     }
@@ -1616,7 +1710,6 @@ fn equivalent_command(args: &CreateArgs, source: &Block, destination: &Block) ->
     if args.force {
         parts.push("--force".to_owned());
     }
-    parts.push("--yes".to_owned());
     parts.join(" ")
 }
 

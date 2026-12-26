@@ -704,7 +704,8 @@ fn selection_at<'a>(
 
 /// The name of `known` that `written` most likely misspells: at most two letters added, left out
 /// or changed, and fewer than half of the word.
-fn nearest<'a>(written: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+#[must_use]
+pub fn nearest<'a>(written: &str, known: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     known
         .into_iter()
         .map(|name| (edits(written, name), name))

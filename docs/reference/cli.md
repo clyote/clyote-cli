@@ -429,8 +429,13 @@ JSON array on standard error.
 
 With a terminal on stdin and without `--yes`, the command asks for each required value no flag gave.
 With `--interactive` it also asks for the optional values that have no default. A secret is asked as a
-reference, never as the secret itself. An invalid answer is explained and asked again, at most three
-times; then the command exits 2. Questions go to standard error and the answers are read from standard
+reference, never as the secret itself: the name of an environment variable alone, such as
+`STRIPE_API_KEY`, is written as `env:STRIPE_API_KEY`. What the manifest says of a value is shown before
+its question, a list is typed with commas, and a database file is offered under the name of the
+Pipeline (`orders.duckdb`). At every question `?` explains it and `<` goes back to the one before. An
+invalid answer is explained, with the name it looks like, and asked again, at most three times; then the
+command exits 2. When the questions end early, the command with the answers so far is printed. Questions
+go to standard error and the answers are read from standard
 input. After a run that asked, the command prints the equivalent flags command, which ends in `--yes`, so
 the run can be repeated without a terminal.
 
