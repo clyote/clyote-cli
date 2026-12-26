@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use chrono::DateTime;
+use clyote_core::commit::MAX_OBJECT_BYTES;
 use clyote_core::destinations::{CommittedTables, DestinationStore};
 use clyote_core::output_contract::PAYLOAD_COLUMN;
 use clyote_core::product::header;
@@ -13,10 +14,14 @@ use duckdb::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use crate::columns::{canonical_type, decimal_of};
-use crate::{DuckDbControlStore, Resources, SharedConnection, quote_identifier};
+use crate::{DuckDbControlStore, Resources, SharedConnection, durable_schema, quote_identifier};
 
 /// The row ids one page covers. Rows that were deleted leave a page short, never a row unread.
+/// A page also ends before the row that would take it past [`MAX_OBJECT_BYTES`], the most one
+/// object of a `local` destination holds; a row larger than that makes a page alone.
 const PAGE_ROWS: i64 = 2_048;
+/// What a value that is no text counts for in the bytes of a page.
+const FIXED_VALUE_BYTES: usize = 16;
 
 /// How a column is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +62,15 @@ impl Read {
         match self {
             Self::Text => format!("CAST({column} AS VARCHAR)"),
             _ => column,
+        }
+    }
+
+    /// The bytes of the column in one row, as SQL: the length of a text, a fixed number for
+    /// the others.
+    fn bytes(self, column: &str) -> String {
+        match self {
+            Self::Text => format!("coalesce(strlen({}), 0)", self.selected(column)),
+            _ => FIXED_VALUE_BYTES.to_string(),
         }
     }
 
@@ -154,12 +168,25 @@ pub(crate) fn make_folder(path: &Path) {
     }
 }
 
+/// What the pages of one table are cut from, by row id.
+struct Paged {
+    /// The table that is read, quoted: the table itself, or a copy of it.
+    source: String,
+    /// The column of `source` that holds each column of the table.
+    names: Vec<String>,
+    /// The first and the last row id.
+    bounds: Option<(i64, i64)>,
+}
+
 /// The committed tables of one database file.
 pub(crate) struct Tables {
     store: DestinationStore,
     connection: SharedConnection,
-    /// The last row id of each table being read.
-    last: BTreeMap<String, i64>,
+    /// The schema of the database file, quoted: `main` alone is ambiguous in a file that
+    /// DuckDB names `Main`.
+    schema: String,
+    paged: BTreeMap<String, Paged>,
+    page_bytes: usize,
 }
 
 impl Tables {
@@ -173,22 +200,29 @@ impl Tables {
             return Ok(None);
         };
         let connection = store.connection();
-        {
+        let schema = {
             let held = connection
                 .lock()
                 .map_err(|_| "the database connection was lost".to_owned())?;
             resources
                 .apply(&held)
                 .and_then(|()| {
-                    // A table replaced by a view reads no other file and reaches no host.
-                    held.execute_batch("SET enable_external_access = false")
+                    // A table replaced by a view reads no other file and reaches no host, and
+                    // cannot copy the proxy of the machine, password included, into its rows.
+                    held.execute_batch(
+                        "SET enable_external_access = false; SET http_proxy = ''; \
+                         SET http_proxy_username = ''; SET http_proxy_password = ''",
+                    )
                 })
-                .map_err(|error| open_reason(file, &error.to_string()))?;
-        }
+                .and_then(|()| durable_schema(&held))
+                .map_err(|error| open_reason(file, &error.to_string()))?
+        };
         Ok(Some(Self {
             store: DestinationStore::control_only(store),
             connection,
-            last: BTreeMap::new(),
+            schema,
+            paged: BTreeMap::new(),
+            page_bytes: MAX_OBJECT_BYTES,
         }))
     }
 
@@ -196,6 +230,94 @@ impl Tables {
         self.connection
             .lock()
             .map_err(|_| "the database connection was lost".to_owned())
+    }
+
+    fn qualified(&self, table: &str) -> String {
+        format!("{}.{}", self.schema, quote_identifier(table))
+    }
+
+    /// Where the pages of `table` come from. Pages are cut by the row id the engine gives each
+    /// row, which a column of that name takes the place of: such a table is read from a
+    /// temporary copy whose columns have other names.
+    fn source_of(&self, table: &str, columns: &[(String, Read)]) -> Result<Paged, String> {
+        let failed = |_: duckdb::Error| format!("the rows of {table} could not be read");
+        let connection = self.connection()?;
+        let shadowed = columns
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("rowid"));
+        let (source, names) = if shadowed {
+            let copy = format!("temp.main.clyote_read_{}", self.paged.len());
+            let names: Vec<String> = (0..columns.len())
+                .map(|index| format!("c{index}"))
+                .collect();
+            let renamed: Vec<String> = columns
+                .iter()
+                .zip(&names)
+                .map(|((name, _), other)| format!("{} AS {other}", quote_identifier(name)))
+                .collect();
+            connection
+                .execute_batch(&format!(
+                    "CREATE OR REPLACE TABLE {copy} AS SELECT {} FROM {}",
+                    renamed.join(", "),
+                    self.qualified(table)
+                ))
+                .map_err(failed)?;
+            (copy, names)
+        } else {
+            let names = columns.iter().map(|(name, _)| name.clone()).collect();
+            (self.qualified(table), names)
+        };
+        let bounds: (Option<i64>, Option<i64>) = connection
+            .query_row(
+                &format!("SELECT min(rowid), max(rowid) FROM {source}"),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(failed)?;
+        Ok(Paged {
+            source,
+            names,
+            bounds: bounds.0.zip(bounds.1),
+        })
+    }
+
+    /// The row id before which the page from `from` ends: `next`, or the first row that would
+    /// take the page past its bytes.
+    fn cut(
+        &self,
+        paged: &Paged,
+        columns: &[(String, Read)],
+        from: i64,
+        next: i64,
+    ) -> duckdb::Result<i64> {
+        let bytes: Vec<String> = columns
+            .iter()
+            .zip(&paged.names)
+            .map(|((_, read), name)| read.bytes(name))
+            .collect();
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| duckdb::Error::InvalidQuery)?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT rowid, CAST({} AS BIGINT) FROM {} WHERE rowid >= ? AND rowid < ?",
+            bytes.join(" + "),
+            paged.source
+        ))?;
+        let mut rows = statement
+            .query_map(params![from, next], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })?
+            .collect::<duckdb::Result<Vec<_>>>()?;
+        rows.sort_unstable();
+        let mut total = 0_usize;
+        for (position, (row, size)) in rows.into_iter().enumerate() {
+            total = total.saturating_add(usize::try_from(size).unwrap_or(usize::MAX));
+            if total > self.page_bytes && position > 0 {
+                return Ok(row);
+            }
+        }
+        Ok(next)
     }
 
     /// The columns of `table` in their order, with how each is read.
@@ -244,7 +366,7 @@ impl CommittedTables for Tables {
         let count: i64 = self
             .connection()?
             .query_row(
-                &format!("SELECT count(*) FROM main.{}", quote_identifier(table)),
+                &format!("SELECT count(*) FROM {}", self.qualified(table)),
                 [],
                 |row| row.get(0),
             )
@@ -259,41 +381,33 @@ impl CommittedTables for Tables {
     ) -> Result<(Vec<Value>, Option<i64>), String> {
         let failed = |_: duckdb::Error| format!("the rows of {table} could not be read");
         let columns = self.columns(table)?;
-        let from = match from {
-            Some(from) => from,
-            None => {
-                let bounds: (Option<i64>, Option<i64>) = self
-                    .connection()?
-                    .query_row(
-                        &format!(
-                            "SELECT min(rowid), max(rowid) FROM main.{}",
-                            quote_identifier(table)
-                        ),
-                        [],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
-                    )
-                    .map_err(failed)?;
-                let (Some(first), Some(last)) = bounds else {
-                    return Ok((Vec::new(), None));
-                };
-                self.last.insert(table.to_owned(), last);
-                first
-            }
+        if !self.paged.contains_key(table) {
+            let paged = self.source_of(table, &columns)?;
+            self.paged.insert(table.to_owned(), paged);
+        }
+        let Some(paged) = self.paged.get(table) else {
+            return Err(format!("the rows of {table} could not be read"));
         };
-        let last = self.last.get(table).copied().unwrap_or(from);
-        let next = from.saturating_add(PAGE_ROWS);
+        let Some((first, last)) = paged.bounds else {
+            return Ok((Vec::new(), None));
+        };
+        let from = from.unwrap_or(first);
+        let next = self
+            .cut(paged, &columns, from, from.saturating_add(PAGE_ROWS))
+            .map_err(failed)?;
         let selected: Vec<String> = columns
             .iter()
-            .map(|(name, read)| read.selected(name))
+            .zip(&paged.names)
+            .map(|((_, read), name)| read.selected(name))
             .collect();
         let mut records = Vec::new();
         {
             let connection = self.connection()?;
             let mut statement = connection
                 .prepare(&format!(
-                    "SELECT {} FROM main.{} WHERE rowid >= ? AND rowid < ?",
+                    "SELECT {} FROM {} WHERE rowid >= ? AND rowid < ?",
                     selected.join(", "),
-                    quote_identifier(table)
+                    paged.source
                 ))
                 .map_err(failed)?;
             let mut rows = statement.query(params![from, next]).map_err(failed)?;

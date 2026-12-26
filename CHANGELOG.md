@@ -37,6 +37,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 
 ### Fixed
 
+- The table `clyote_control_objects` of a `duckdb` file has to be a table: a view under its name is refused.
 - A `duckdb` destination makes the missing folder of its file.
 - When a destination cannot be opened or written, the error names the path or `host:port` and the reason of the system: a missing folder, a file open in another program, no permission, nothing answers, a host name not found, a refused password. The password is never shown.
 - `clyote explain` knows every code the program prints.
