@@ -842,6 +842,8 @@ object-store destinations store it so far: a destination that keeps a record of 
 topic or a sheet) does not, and `clyote run` still reports it for the run itself. A merge or compaction rewrite
 of an `append_deduped` view reads no new row, so it is not progress either.
 
+An incremental run says where each stream began to read: the text output adds it to the stream's count (`earthquakes: 89 rows read since 2026-12-19, 485 in the table`), and `--json` lists it under `read_since`. For a time it is the committed cursor less the `lookback` of the manifest, the earliest of them for a stream read by parts; for another cursor, the committed value. A stream read from its start, as on a first run, and a cursor that is a token or several values are not listed.
+
 A run that has used `limits.soft_stop` of its deadline, requests, pages or records (0.8 unless the
 Pipeline sets it, from 0.1 to 1; 1 turns it off) opens no new request window of an incremental stream that reads datetime windows. It keeps the
 windows it read in full, ends that stream at the end of the last of them and succeeds with

@@ -15,6 +15,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - After a load into DuckDB, `run` prints the full path of the file and the `clyote query` command that shows the rows. `create pipeline` prints the path too (`database` with `--json`).
 - A datetime cursor takes RFC 2822 times, `%a, %d %b %Y %H:%M:%S %z`.
 - `schema` of a transform output is optional: left out, the table has the columns its SQL gives.
+- The report of `run` says where each incremental stream began to read (`89 rows read since 2026-12-19`), and `--json` and the MCP tool `run` list it under `read_since`.
 - `clyote update` says what is newer: the newest release with the command that takes it the way the program was installed, and each published source the Pipelines of the project name with the newest version this program supports and the line to write. It only looks: it changes nothing. The MCP tool `update` returns the same.
 - At a terminal, a command may end with one line on standard error, at most once a day, when a newer release or a newer version of a source of the project exists. It never appears with `--json`, `--quiet`, `CI`, `serve`, `mcp`, without a terminal or in the container image, and never changes an exit code or standard output. The look is two `GET` requests of public files with no identifier and nothing of the project. `CLYOTE_NO_UPDATE_CHECK=1` or `update_check: false` in `settings.yaml` turns it off ([the daily line](docs/operations/upgrading.md#the-daily-line)).
 

@@ -324,6 +324,8 @@ pub(super) struct Tail {
 pub(super) struct Summary {
     /// The rows of each stream over the chain of runs.
     pub(super) rows: BTreeMap<String, StreamCount>,
+    /// Where each incremental stream began to read.
+    pub(super) since: BTreeMap<String, String>,
     pub(super) elapsed: std::time::Duration,
     /// The type and the place of the destination.
     pub(super) destination: (String, String),
@@ -353,14 +355,15 @@ impl Tail {
     pub(super) fn print(self, console: &mut dyn Console, next: Option<String>) {
         if let Some(Summary {
             rows,
+            since,
             elapsed,
             destination: (kind, place),
         }) = self.summary
         {
             let steps = view::steps_on_stdout();
-            let lines = summary_lines(&rows, elapsed, (&kind, &place), next);
+            let lines = summary_lines((&rows, &since), elapsed, (&kind, &place), next);
             for line in if steps {
-                summary_steps(&rows, lines)
+                summary_steps((&rows, &since), lines)
             } else {
                 lines
             } {
@@ -523,6 +526,8 @@ pub(super) fn extract(
     // command took.
     let started = std::time::Instant::now();
     let mut rows = BTreeMap::new();
+    // Where each incremental stream began to read, in the first run of the chain that says it.
+    let mut since = BTreeMap::new();
     // Every run of the chain, in order: `--json` prints one object for the chain, which lists them.
     let mut run_ids: Vec<String> = Vec::new();
     loop {
@@ -606,6 +611,7 @@ pub(super) fn extract(
         let _ = clyote_core::commit::identity_change::take_changed();
         let _ = clyote_core::run_progress::take();
         let _ = clyote_core::run_progress::take_read();
+        let _ = clyote_core::run_progress::take_since();
         let _ = clyote_core::more_pages::take();
         let _ = clyote_core::sources::warnings::take();
         let _ = clyote_core::cursor_notes::take();
@@ -716,6 +722,9 @@ pub(super) fn extract(
             )
         });
         let read = clyote_core::run_progress::take_read();
+        for (stream, from) in clyote_core::run_progress::take_since() {
+            since.entry(stream).or_insert(from);
+        }
         // The tables merged one committed file at a time, of a run that committed.
         let merged_by_file = take_merged_by_file(&run_id, &loaded.pipeline_id, &result);
         if let Some(progress) = &progress {
@@ -886,6 +895,7 @@ pub(super) fn extract(
                                 progress: progress.as_ref(),
                                 merged_by_file: &merged_by_file,
                                 read: &read,
+                                since: &since,
                                 warnings: &page_warnings,
                                 config: config.as_ref(),
                                 source_message: source_message.as_deref(),
@@ -907,6 +917,7 @@ pub(super) fn extract(
                     mark_progress(&mut value, &manifest, progress.as_ref());
                     mark_merged_by_file(&mut value, &merged_by_file);
                     mark_warnings(&mut value, &page_warnings);
+                    mark_since(&mut value, &manifest, &since);
                     mark_config(&mut value, config.as_ref());
                     mark_source_message(&mut value, &manifest, source_message.as_deref());
                     value["runs"] = serde_json::json!(runs);
@@ -930,6 +941,7 @@ pub(super) fn extract(
                             progress: progress.as_ref(),
                             merged_by_file: &merged_by_file,
                             read: &read,
+                            since: &since,
                             warnings: &page_warnings,
                             config: config.as_ref(),
                             source_message: source_message.as_deref(),
@@ -960,6 +972,7 @@ pub(super) fn extract(
                 if view::for_people() && !args.json && outcome == "succeeded" {
                     tail.summary = Some(Summary {
                         rows: std::mem::take(&mut rows),
+                        since: std::mem::take(&mut since),
                         elapsed: started.elapsed(),
                         destination: (
                             manifest.configuration.destination_type.as_str().to_owned(),
@@ -1049,10 +1062,16 @@ fn tables_folder(_loaded: &clyote_core::ValidatedConfiguration) -> Option<String
     None
 }
 
+/// The rows of each stream, and where each incremental one began to read.
+type Streams<'a> = (
+    &'a BTreeMap<String, StreamCount>,
+    &'a BTreeMap<String, String>,
+);
+
 /// The end of a run as a person reads it: the rows of each stream, the time, the destination and
 /// the next command.
 fn summary_lines(
-    rows: &BTreeMap<String, StreamCount>,
+    (rows, since): Streams<'_>,
     elapsed: std::time::Duration,
     (kind, place): (&str, &str),
     next: Option<String>,
@@ -1060,8 +1079,9 @@ fn summary_lines(
     let mut lines: Vec<String> = rows
         .iter()
         .map(|(stream, count)| {
+            let from = since.get(stream).map(String::as_str);
             let stream = clyote_runtime::table::clean(stream);
-            format!("  {stream}: {}", count.said("row"))
+            format!("  {stream}: {}", count.said_since("row", from))
         })
         .collect();
     let destination = if place.is_empty() {
@@ -1082,12 +1102,13 @@ fn summary_lines(
 
 /// [`summary_lines`] as finished steps at a terminal: one line a stream, the time and the
 /// destination, then the command to run next.
-fn summary_steps(rows: &BTreeMap<String, StreamCount>, lines: Vec<String>) -> Vec<String> {
+fn summary_steps((rows, since): Streams<'_>, lines: Vec<String>) -> Vec<String> {
     let mut steps: Vec<String> = rows
         .iter()
         .map(|(stream, count)| {
+            let from = since.get(stream).map(String::as_str);
             let stream = clyote_runtime::table::clean(stream);
-            view::step_line_out(&stream, &count.said("row"), "")
+            view::step_line_out(&stream, &count.said_since("row", from), "")
         })
         .collect();
     for line in lines.into_iter().skip(rows.len()) {
@@ -1177,6 +1198,8 @@ struct ResultNotes<'a> {
     warnings: &'a [String],
     /// What the run read of each stream, by stream key.
     read: &'a BTreeMap<String, u64>,
+    /// Where each incremental stream began to read, by stream label.
+    since: &'a BTreeMap<String, String>,
     /// The published version of the config the Pipeline came from.
     config: Option<&'a config_location::Stamp>,
     /// The message of the retry rule that ended the run.
@@ -1235,6 +1258,17 @@ fn mark_progress(
     }
 }
 
+/// Add `read_since`, where each incremental stream of a run that succeeded began to read.
+fn mark_since(
+    value: &mut serde_json::Value,
+    manifest: &clyote_core::commit::RunManifest,
+    since: &BTreeMap<String, String>,
+) {
+    if manifest.status == clyote_core::commit::TerminalStatus::Succeeded && !since.is_empty() {
+        value["read_since"] = serde_json::json!(since);
+    }
+}
+
 /// Add `warnings`, in the words a person is told, when there is one.
 fn mark_warnings(value: &mut serde_json::Value, warnings: &[String]) {
     if !warnings.is_empty() {
@@ -1262,6 +1296,7 @@ fn print_run_result(
         merged_by_file,
         warnings,
         read,
+        since,
         config,
         source_message,
         database,
@@ -1274,6 +1309,7 @@ fn print_run_result(
         idempotency_key,
         insecure,
         read,
+        since,
         |_| None,
         |manifest| {
             let mut lines = result::describe_outputs(manifest).lines;
@@ -1303,6 +1339,7 @@ fn print_run_result(
             mark_progress(value, manifest, progress);
             mark_merged_by_file(value, merged_by_file);
             mark_warnings(value, warnings);
+            mark_since(value, manifest, since);
             mark_config(value, config);
             mark_source_message(value, manifest, source_message);
             if manifest.status == clyote_core::commit::TerminalStatus::Succeeded

@@ -90,6 +90,7 @@ fn printed(manifest: &RunManifest, reused: bool) -> Collect {
         Some("same-key"),
         false,
         &Default::default(),
+        &Default::default(),
         |_| None,
         |_| Vec::new(),
         |_| {},
@@ -488,6 +489,7 @@ fn a_person_reads_a_short_result_and_a_program_reads_every_line() {
             Some("same-key"),
             false,
             &Default::default(),
+            &Default::default(),
             |_| None,
             |_| {
                 vec![
@@ -578,6 +580,7 @@ fn a_piped_run_says_the_rows_of_each_stream_and_only_paths_that_exist() {
         false,
         None,
         false,
+        &Default::default(),
         &Default::default(),
         |_| None,
         |_| {

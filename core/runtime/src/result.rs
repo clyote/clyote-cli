@@ -661,7 +661,8 @@ pub fn run_result_value_with(
 
 /// Prints a run's result to `console`, either as JSON (with `mark_json` applied) or human text
 /// (using `output_lines` for succeeded non-idle runs). `read` is what the run read of each stream,
-/// by stream key, empty when not known (see [`stream_counts`]).
+/// by stream key, empty when not known (see [`stream_counts`]); `since` is where each incremental
+/// stream began to read, by stream label.
 #[allow(clippy::too_many_arguments)]
 pub fn print_run_result_with(
     console: &mut dyn Console,
@@ -671,6 +672,7 @@ pub fn print_run_result_with(
     idempotency_key: Option<&str>,
     insecure: bool,
     read: &std::collections::BTreeMap<String, u64>,
+    since: &std::collections::BTreeMap<String, String>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -684,6 +686,7 @@ pub fn print_run_result_with(
         idempotency_key,
         insecure,
         read,
+        since,
         manifest_uri_fallback,
         output_lines,
         mark_json,
@@ -745,11 +748,25 @@ impl StreamCount {
     /// The count in words: `3 rows`, or `1 row read, 755 in the table`.
     #[must_use]
     pub fn said(&self, noun: &str) -> String {
+        self.said_since(noun, None)
+    }
+
+    /// [`Self::said`], naming where an incremental stream began to read: `89 rows read since
+    /// 2026-12-19, 485 in the table`.
+    #[must_use]
+    pub fn said_since(&self, noun: &str, since: Option<&str>) -> String {
+        let from = since.map_or_else(String::new, |since| {
+            format!(" since {}", crate::table::clean(since))
+        });
         match (self.read, self.holder) {
             (Some(read), Some(holder)) => format!(
-                "{} read, {} in {holder}",
+                "{} read{from}, {} in {holder}",
                 view::counted(read, noun),
                 self.records
+            ),
+            (read, _) if since.is_some() => format!(
+                "{} read{from}",
+                view::counted(read.unwrap_or(self.records), noun)
             ),
             _ => view::counted(self.records, noun),
         }
@@ -939,6 +956,7 @@ fn print_run_result_to(
     idempotency_key: Option<&str>,
     insecure: bool,
     read: &std::collections::BTreeMap<String, u64>,
+    since: &std::collections::BTreeMap<String, String>,
     manifest_uri_fallback: impl FnOnce(&RunManifest) -> Option<String>,
     output_lines: impl FnOnce(&RunManifest) -> Vec<String>,
     mark_json: impl FnOnce(&mut Value),
@@ -983,7 +1001,11 @@ fn print_run_result_to(
             // A terminal shows these counts in its own summary; a pipe gets them here.
             if !reader.people {
                 for (stream, count) in stream_counts(manifest, read) {
-                    console.out(&format!("Stream {stream}: {}", count.said("record")));
+                    let since = since.get(&stream).map(String::as_str);
+                    console.out(&format!(
+                        "Stream {stream}: {}",
+                        count.said_since("record", since)
+                    ));
                 }
             }
             let mut unnamed = false;

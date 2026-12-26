@@ -798,6 +798,10 @@ fn run() -> Value {
                 ),
                 ("empty_streams", json!({"type": "array", "items": string()})),
                 (
+                    "read_since",
+                    json!({"type": "object", "additionalProperties": string(), "description": "Where each incremental stream began to read; a stream read from the start is not listed."}),
+                ),
+                (
                     "merged_by_file",
                     json!({"type": "array", "items": {"type": "object"}}),
                 ),
