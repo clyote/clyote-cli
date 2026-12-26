@@ -43,8 +43,8 @@ const EXPORT_MEMORY_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 const PIPELINE_NOT_FOUND: &str = "pipeline_not_found";
 #[cfg(any(feature = "local", feature = "gcs"))]
 const JSONL_BATCH_SIZE: usize = 256;
-/// The rows of each stream a table shows when there are several and no `--max-records`, as
-/// `sample` does.
+/// The rows of each stream a table shows without `--max-records`, as `sample` does: what fits a
+/// screen.
 #[cfg(any(feature = "local", feature = "gcs"))]
 const TABLE_STREAM_RECORDS: usize = 10;
 
@@ -73,7 +73,7 @@ pub(crate) struct ExportArgs {
     #[arg(long, conflicts_with = "out", required_unless_present_any = ["out", "table"])]
     jsonl: bool,
     /// The most records `--jsonl` prints (default: 100). In a terminal's table, the most of each
-    /// stream (default: 10 when there are several).
+    /// stream (default: 10).
     #[arg(long, value_name = "N", conflicts_with = "out")]
     max_records: Option<NonZeroUsize>,
     /// Print the records as a table. `export` asks for it at a terminal.
@@ -1128,15 +1128,9 @@ fn export_to_jsonl<S: CommitControlPort>(
     let mut stdout = BufWriter::new(io::stdout().lock());
     let mut emitted: usize = 0;
     // JSON Lines share one limit. A table gives each stream its own, so none goes unseen.
-    let several = selected.len() > 1;
-    let per_stream = args.max_records.map_or(
-        if several {
-            TABLE_STREAM_RECORDS
-        } else {
-            DEFAULT_MAX_RECORDS
-        },
-        NonZeroUsize::get,
-    );
+    let per_stream = args
+        .max_records
+        .map_or(TABLE_STREAM_RECORDS, NonZeroUsize::get);
     // A table is drawn once every row is read: the rows of each stream, under its name.
     let mut streams: Vec<StreamRows> = selected
         .iter()

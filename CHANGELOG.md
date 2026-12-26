@@ -26,6 +26,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - The MCP tool `create_pipeline` names its arguments (`destination_value: ["path=VALUE"]`) where it named the options of the command line, and a path refused as outside the working directory is named.
 - After `create pipeline`, the commands to run next stand under `Next:`, one line names the other files written (`README.md`, `product.lock`, `.gitignore`), and after the guided questions the command that says the same is introduced by `The same without questions:`; for a source written from a URL or a document it names that URL or document, not an id.
 - The guided question of the source lists the ids in columns, with `*` for an experimental one, and a part of a name lists the ids that hold it.
+- At a terminal, the table of `clyote export` shows 10 rows of a stream without `--max-records`, one stream or several, and says how to see the rest; it showed 100 of one stream. `--jsonl` keeps 100. The line of `status` that says older runs exist names the Pipeline in `list runs NAME --limit N`.
 - `clyote mcp install` of an entry that only reads ends with the whole command that lets the agent write and load, and `--allow-effects` without `--workdir` and `--audit-log` names both at once.
 - `clyote sample NAME --stream S` reads one stream of the Pipeline. `run --stream` says that `run` cannot run one stream yet, and what reads one.
 - `create manifest --records-path FIELD` takes the field alone where one stream is written.

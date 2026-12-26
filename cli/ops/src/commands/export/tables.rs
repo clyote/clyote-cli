@@ -174,14 +174,9 @@ fn tables_to_jsonl(
     let max_records = args
         .max_records
         .map_or(DEFAULT_MAX_RECORDS, NonZeroUsize::get);
-    let per_stream = args.max_records.map_or(
-        if selected.len() > 1 {
-            TABLE_STREAM_RECORDS
-        } else {
-            DEFAULT_MAX_RECORDS
-        },
-        NonZeroUsize::get,
-    );
+    let per_stream = args
+        .max_records
+        .map_or(TABLE_STREAM_RECORDS, NonZeroUsize::get);
     let mut streams = Vec::with_capacity(selected.len());
     for stream in selected {
         let total = tables.rows(&stream.table).map_err(|message| {
