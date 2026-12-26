@@ -6,6 +6,7 @@
 //! A source manifest id resolves to `<bundle>/manifests/<id>/manifest.yaml` only, where the bundle is
 //! the parent of the nearest directory named `pipelines` above the Pipeline file. A destination
 //! manifest id resolves to the catalog compiled into the binary only.
+mod one_stream;
 use super::*;
 use crate::destinations::{DynClock, DynHttp, DynSecrets};
 use crate::document::parse_pipeline;
@@ -14,6 +15,7 @@ use crate::documents::{
     merge_pipeline_blocks,
 };
 use crate::sources::SourceType;
+pub use one_stream::load_pipeline_stream_for_source;
 
 /// How much of the source a load compiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,67 +133,6 @@ pub fn load_pipeline_for_source(
     let merged = read_pipeline(path, None)?;
     let identity = Identity::of(&merged);
     let written = written_of(&merged);
-    let loaded = if merged.has_destination {
-        load_merged(merged, selected_only, ports)
-    } else {
-        load_source_only(merged, selected_only, ports)
-    };
-    loaded
-        .map(|loaded| identity.apply(loaded))
-        .map_err(|failure| written.locate(failure))
-}
-
-/// [`load_pipeline_for_source`] with the selection narrowed to the one stream `stream` names, as
-/// `sample --stream` reads it. A stream the Pipeline does not select is refused.
-pub fn load_pipeline_stream_for_source(
-    path: &Path,
-    scope: LoadScope,
-    ports: Option<LoadPorts<'_>>,
-    stream: &str,
-) -> Result<ValidatedConfiguration, ValidationFailure> {
-    let refused = |text: String| {
-        let mut refusal = crate::diagnostic(
-            "CLY-PIPELINE-STREAM-INVALID",
-            "pipeline",
-            "/streams",
-            "The Pipeline selects no stream of this name.",
-        );
-        refusal.message = crate::dynamic_message(text, refusal.message);
-        ValidationFailure(vec![refusal])
-    };
-    let label = selected_stream_label(path, stream).map_err(|several| {
-        refused(format!(
-            "Several streams are named `{stream}`: give one of {}.",
-            several.join(", ")
-        ))
-    })?;
-    let selected_only = scope == LoadScope::Selected;
-    let mut merged = read_pipeline(path, None)?;
-    let selected: Vec<String> = merged
-        .pipeline
-        .get("streams")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|selection| {
-            let name = selection.get("name").and_then(Value::as_str)?;
-            let namespace = selection.get("namespace").and_then(Value::as_str);
-            Some(crate::commit::stream_key(namespace, name))
-        })
-        .collect();
-    if !selected.contains(&crate::commit::stream_key_of_label(&label)) {
-        let names: Vec<String> = selected
-            .iter()
-            .map(|key| crate::commit::stream_label(key))
-            .collect();
-        return Err(refused(format!(
-            "The Pipeline selects no stream `{stream}`. It selects: {}.",
-            names.join(", ")
-        )));
-    }
-    let identity = Identity::of(&merged);
-    let written = written_of(&merged);
-    narrow_to_stream(&mut merged, &label)?;
     let loaded = if merged.has_destination {
         load_merged(merged, selected_only, ports)
     } else {

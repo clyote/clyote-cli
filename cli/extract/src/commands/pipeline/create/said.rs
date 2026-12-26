@@ -1,0 +1,146 @@
+//! The command of flags that says what was answered at a terminal.
+use super::{Block, CreateArgs, guided};
+use serde_json::{Map, Value};
+use std::path::Path;
+
+/// `text` as one word of a shell command.
+pub(crate) fn quote(text: &str) -> String {
+    if !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c))
+    {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
+/// The dotted leaves of a config map, as `name=value` flag texts.
+pub(super) fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
+    for (key, value) in map {
+        let name = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        match value {
+            Value::Object(inner) => leaves(inner, &name, out),
+            Value::String(text) => out.push(format!("{name}={text}")),
+            other => out.push(format!("{name}={other}")),
+        }
+    }
+}
+
+/// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
+pub(super) fn equivalent_command(
+    args: &CreateArgs,
+    origin: Option<&guided::Origin>,
+    source: &Block,
+    destination: &Block,
+) -> String {
+    format!("{} --yes", so_far(args, origin, source, destination))
+}
+
+/// The command that gives the answers so far, for questions that end before the files are
+/// written: run again, it asks for the rest. `origin` is where the source comes from, once known.
+pub(super) fn so_far(
+    args: &CreateArgs,
+    origin: Option<&guided::Origin>,
+    source: &Block,
+    destination: &Block,
+) -> String {
+    let mut parts = vec![
+        "clyote create pipeline".to_owned(),
+        quote(args.name.as_deref().unwrap_or_default()),
+    ];
+    // An address that holds a credential is not repeated.
+    let shown = |address: &str| {
+        if clyote_core::authoring::address_holds_credential(address) {
+            "URL".to_owned()
+        } else {
+            quote(address)
+        }
+    };
+    match origin {
+        Some(guided::Origin::Url(url)) => {
+            parts.push(format!("--url {}", shown(url)));
+            for (flag, given) in [
+                ("--auth", &args.auth),
+                ("--auth-header", &args.auth_header),
+                ("--auth-param", &args.auth_param),
+                ("--records-path", &args.records_path),
+            ] {
+                if let Some(given) = given {
+                    parts.push(format!("{flag} {}", quote(given)));
+                }
+            }
+        }
+        Some(guided::Origin::OpenApi(location)) => {
+            parts.push(format!("--from-openapi {}", shown(location)));
+            if let Some(url) = &args.url {
+                parts.push(format!("--url {}", shown(url)));
+            }
+        }
+        _ => {
+            let asked = match origin {
+                Some(guided::Origin::Manifest(asked)) => Some(asked),
+                _ => None,
+            };
+            if let Some(source) = args.source.as_ref().or(asked) {
+                parts.push(format!("--source {}", quote(source)));
+            }
+        }
+    }
+    if let Some(id) = &args.destination {
+        parts.push(format!("--destination {}", quote(id)));
+    }
+    for (flag, block, secrets) in [
+        ("--source-value", source, false),
+        ("--source-secret", source, true),
+        ("--destination-value", destination, false),
+        ("--destination-secret", destination, true),
+    ] {
+        let mut texts = Vec::new();
+        if secrets {
+            for (name, reference) in &block.secrets {
+                texts.push(format!("{name}={}", reference.as_str().unwrap_or_default()));
+            }
+        } else {
+            leaves(&block.config, "", &mut texts);
+        }
+        for text in texts {
+            parts.push(format!("{flag} {}", quote(&text)));
+        }
+        if secrets {
+            for (name, date) in &block.expires {
+                parts.push(format!(
+                    "{flag}-expires {}",
+                    quote(&format!("{name}={date}"))
+                ));
+            }
+        }
+    }
+    for stream in &args.stream {
+        parts.push(format!("--stream {}", quote(stream)));
+    }
+    if let Some(mode) = &args.mode {
+        parts.push(format!("--mode {mode}"));
+    }
+    for cursor in &args.cursor {
+        parts.push(format!("--cursor {}", quote(cursor)));
+    }
+    if let Some(mode) = &args.write_mode {
+        parts.push(format!("--write-mode {mode}"));
+    }
+    if let Some(word) = &args.record_as {
+        parts.push(format!("--record-as {word}"));
+    }
+    if args.dir != Path::new(".") {
+        parts.push(format!("--dir {}", quote(&args.dir.to_string_lossy())));
+    }
+    if args.force {
+        parts.push("--force".to_owned());
+    }
+    parts.join(" ")
+}

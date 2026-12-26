@@ -14,19 +14,24 @@ mod by_id;
 mod credentials;
 mod database;
 mod fill;
+mod flags;
 mod guided;
 mod keys;
 mod one_schema;
 mod product_lock;
 mod reading;
 mod repeats;
+mod said;
 mod told;
 use fill::{
     ToFill, ask_value, database_file, fallback, fill_secrets, put_answer, read_expiries,
     suggestion, unmatched_expiries, written_secrets,
 };
+use flags::{Block, check_block, choices, missing_problem, plain, read_flags, typed};
 pub(crate) use guided::{split_url, stream_name_of};
 use reading::with_schema_defaults;
+pub(crate) use said::quote;
+use said::{equivalent_command, leaves, so_far};
 use told::{plan_summary, summary, summary_steps};
 
 use crate::commands::{
@@ -36,13 +41,12 @@ use crate::commands::{
     source_record,
     values::{Role, ValueDescription, values_of},
 };
-use clyote_core::{ValueRole, official::Official, valid_document_id};
+use clyote_core::{official::Official, valid_document_id};
 use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS};
 use clyote_runtime::pipeline_arg::flat_pipelines;
 use clyote_runtime::view;
 use serde_json::{Map, Value, json};
 use std::{
-    collections::BTreeMap,
     io::IsTerminal,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -50,6 +54,14 @@ use std::{
 
 const WRITE_MODES: [&str; 4] = ["append", "overwrite", "append_deduped", "overwrite_deduped"];
 const RECORD_AS: [&str; 3] = ["json", "fields", "flat"];
+
+/// The two examples `--help` ends with.
+fn examples() -> String {
+    let create = format!("{} create pipeline", clyote_core::product::binary::CLI);
+    format!(
+        "Examples:\n  {create} orders\n  {create} pokemon --source pokeapi --destination local --yes"
+    )
+}
 
 #[derive(clap::Args, Clone, Debug)]
 pub(crate) struct CreateArgs {
@@ -285,258 +297,6 @@ fn refused(message: impl Into<String>) -> Vec<Problem> {
         "",
         message,
     )]
-}
-
-/// The values one block holds: non-secret values by name, secrets as references by name.
-#[derive(Default)]
-struct Block {
-    config: Map<String, Value>,
-    secrets: Map<String, Value>,
-    /// The day each of those secrets that has one expires, by name.
-    expires: BTreeMap<String, String>,
-}
-
-impl Block {
-    fn holds(&self, value: &ValueDescription) -> bool {
-        if value.secret {
-            return self.secrets.contains_key(&value.name);
-        }
-        let mut node = Some(&self.config);
-        let mut parts = value.name.split('.').peekable();
-        while let Some(part) = parts.next() {
-            match node.and_then(|map| map.get(part)) {
-                Some(next) if parts.peek().is_none() => return !next.is_null(),
-                Some(Value::Object(map)) => node = Some(map),
-                _ => return false,
-            }
-        }
-        false
-    }
-
-    fn put(&mut self, value: &ValueDescription, given: Value) {
-        if value.secret {
-            self.secrets.insert(value.name.clone(), given);
-        } else {
-            insert_dotted(&mut self.config, &value.name, given).ok();
-        }
-    }
-}
-
-/// Put `value` at a dotted name, making the nested objects; `Err` when a parent holds a plain value.
-fn insert_dotted(map: &mut Map<String, Value>, name: &str, value: Value) -> Result<(), ()> {
-    match name.split_once('.') {
-        None => {
-            if map.contains_key(name) {
-                return Err(());
-            }
-            map.insert(name.to_owned(), value);
-            Ok(())
-        }
-        Some((head, rest)) => match map
-            .entry(head.to_owned())
-            .or_insert_with(|| Value::Object(Map::new()))
-        {
-            Value::Object(inner) => insert_dotted(inner, rest, value),
-            _ => Err(()),
-        },
-    }
-}
-
-/// The text of a flag as the schema's `type` says; numbers and booleans keep their type.
-fn typed(kind: &str, text: &str) -> Result<Value, String> {
-    match kind {
-        "string" => Ok(Value::String(text.to_owned())),
-        "integer" => text
-            .parse::<i64>()
-            .map(Value::from)
-            .map_err(|_| "an integer".to_owned()),
-        "number" => text
-            .parse::<f64>()
-            .ok()
-            .and_then(serde_json::Number::from_f64)
-            .map(Value::Number)
-            .ok_or_else(|| "a number".to_owned()),
-        "boolean" => match text {
-            "true" => Ok(Value::Bool(true)),
-            "false" => Ok(Value::Bool(false)),
-            _ => Err("true or false".to_owned()),
-        },
-        "array" | "object" => serde_json::from_str::<Value>(text)
-            .ok()
-            .filter(|parsed| {
-                if kind == "array" {
-                    parsed.is_array()
-                } else {
-                    parsed.is_object()
-                }
-            })
-            .ok_or_else(|| format!("a JSON {kind}")),
-        // A property the schema does not describe keeps a number or boolean only when it reads back unchanged.
-        _ => Ok(match serde_json::from_str::<Value>(text) {
-            Ok(parsed @ (Value::Number(_) | Value::Bool(_))) if *text == *parsed.to_string() => {
-                parsed
-            }
-            _ => Value::String(text.to_owned()),
-        }),
-    }
-}
-
-/// Read the `--*-value` and `--*-secret` flags of one block, as the manifest's schema types them.
-fn read_flags(
-    role: Role,
-    manifest_id: &str,
-    descriptions: &[ValueDescription],
-    values: &[String],
-    secrets: &[String],
-    problems: &mut Vec<Problem>,
-) -> Block {
-    let mut block = Block::default();
-    let role_name = role.as_str();
-    for (flag, texts, secret_flag) in [
-        (role.value_flag(), values, false),
-        (role.secret_flag(), secrets, true),
-    ] {
-        for text in texts {
-            let Some((name, given)) = text.split_once('=').filter(|(name, _)| !name.is_empty())
-            else {
-                problems.push(Problem::new(
-                    "CLY-VALUE-INVALID",
-                    "pipeline",
-                    format!("/extract/{role_name}"),
-                    format!("{flag} expects NAME=VALUE, and the text given has no name before an equals sign."),
-                ));
-                continue;
-            };
-            let known = descriptions.iter().find(|value| value.name == name);
-            let pointer = format!(
-                "/extract/{role_name}/{}/{}",
-                if secret_flag { "secrets" } else { "config" },
-                name.replace('.', "/")
-            );
-            if secret_flag {
-                if block.secrets.contains_key(name) {
-                    problems.push(Problem::new(
-                        "CLY-VALUE-INVALID",
-                        "pipeline",
-                        pointer,
-                        format!("{name} was given twice with {flag}."),
-                    ));
-                } else {
-                    block
-                        .secrets
-                        .insert(name.to_owned(), Value::String(given.to_owned()));
-                }
-                continue;
-            }
-            if known.is_some_and(|value| value.secret) {
-                // Neither the text given nor a value of the same name goes anywhere.
-                problems.push(Problem::new(
-                    "CLY-INLINE-SECRET",
-                    "pipeline",
-                    pointer,
-                    format!(
-                        "{name} is a secret in the manifest {manifest_id}: give it as a reference with {} {name}=REFERENCE, never as a value.",
-                        role.secret_flag()
-                    ),
-                ));
-                continue;
-            }
-            let kind = known.map_or("", |value| value.kind.as_str());
-            match typed(kind, given) {
-                Ok(parsed) => {
-                    if insert_dotted(&mut block.config, name, parsed).is_err() {
-                        problems.push(Problem::new(
-                            "CLY-VALUE-INVALID",
-                            "pipeline",
-                            pointer,
-                            format!("{name} was given twice, or a value that holds other values was also given as a plain value."),
-                        ));
-                    }
-                }
-                Err(expected) => problems.push(Problem::new(
-                    "CLY-VALUE-INVALID",
-                    "pipeline",
-                    pointer,
-                    format!("{name} expects {expected}; the manifest {manifest_id} declares type {kind}."),
-                )),
-            }
-        }
-    }
-    block
-}
-
-/// The refusals of the manifest's schema for one block, and the values it still asks for.
-fn check_block(
-    role: Role,
-    manifest_id: &str,
-    schema: &Value,
-    descriptions: &[ValueDescription],
-    block: &Block,
-) -> (Vec<Problem>, Vec<ValueDescription>) {
-    let role_of = match role {
-        Role::Source => ValueRole::Source,
-        Role::Destination => ValueRole::Destination,
-    };
-    let mut problems = Vec::new();
-    let mut missing = Vec::new();
-    for diagnostic in
-        clyote_core::check_values(manifest_id, schema, role_of, &block.config, &block.secrets)
-    {
-        // The check names the block itself; the author writes it under `extract`.
-        let mut problem = Problem::of(&diagnostic);
-        problem.path = format!("/extract{}", problem.path);
-        match diagnostic.code {
-            "CLY-VALUE-REQUIRED" => {
-                if let Some(value) = descriptions.iter().find(|value| value.path == problem.path) {
-                    missing.push(value.clone());
-                } else {
-                    problems.push(problem);
-                }
-            }
-            // The flags never put a secret under `config`: the refusal was given above.
-            "CLY-INLINE-SECRET" => {}
-            _ => problems.push(problem),
-        }
-    }
-    (problems, missing)
-}
-
-fn missing_problem(manifest_id: &str, value: &ValueDescription) -> Problem {
-    let allowed = choices(value).map_or_else(String::new, |found| format!(", one of {found}"));
-    let mut problem = Problem::new(
-        "CLY-VALUE-REQUIRED",
-        "pipeline",
-        value.path.clone(),
-        format!(
-            "{} is required by the manifest {manifest_id}: give {}{allowed}.",
-            value.name, value.flag
-        ),
-    );
-    problem.value = Some(value.to_json());
-    problem
-}
-
-/// The values `enum` allows, as one says them: `a, b or c`.
-fn choices(value: &ValueDescription) -> Option<String> {
-    let allowed: Vec<String> = value
-        .rules
-        .get("enum")?
-        .as_array()?
-        .iter()
-        .map(plain)
-        .collect();
-    match allowed.split_last() {
-        Some((last, [])) => Some(last.clone()),
-        Some((last, rest)) => Some(format!("{} or {last}", rest.join(", "))),
-        None => None,
-    }
-}
-
-/// A value without the quotes of a string.
-fn plain(value: &Value) -> String {
-    value
-        .as_str()
-        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 struct Resolved {
@@ -1584,148 +1344,6 @@ pub(super) fn render_pipeline(id: &str, extract: &Value) -> String {
     yaml.push('\n');
     yaml::pipeline_lines(&json!({"extract": extract}), &mut yaml);
     yaml
-}
-
-/// `text` as one word of a shell command.
-pub(crate) fn quote(text: &str) -> String {
-    if !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c))
-    {
-        text.to_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
-}
-
-/// The dotted leaves of a config map, as `name=value` flag texts.
-fn leaves(map: &Map<String, Value>, prefix: &str, out: &mut Vec<String>) {
-    for (key, value) in map {
-        let name = if prefix.is_empty() {
-            key.clone()
-        } else {
-            format!("{prefix}.{key}")
-        };
-        match value {
-            Value::Object(inner) => leaves(inner, &name, out),
-            Value::String(text) => out.push(format!("{name}={text}")),
-            other => out.push(format!("{name}={other}")),
-        }
-    }
-}
-
-/// The flags command that gives the answers a terminal run collected, so the next run needs no terminal.
-fn equivalent_command(
-    args: &CreateArgs,
-    origin: Option<&guided::Origin>,
-    source: &Block,
-    destination: &Block,
-) -> String {
-    format!("{} --yes", so_far(args, origin, source, destination))
-}
-
-/// The command that gives the answers so far, for questions that end before the files are
-/// written: run again, it asks for the rest. `origin` is where the source comes from, once known.
-fn so_far(
-    args: &CreateArgs,
-    origin: Option<&guided::Origin>,
-    source: &Block,
-    destination: &Block,
-) -> String {
-    let mut parts = vec![
-        "clyote create pipeline".to_owned(),
-        quote(args.name.as_deref().unwrap_or_default()),
-    ];
-    // An address that holds a credential is not repeated.
-    let shown = |address: &str| {
-        if clyote_core::authoring::address_holds_credential(address) {
-            "URL".to_owned()
-        } else {
-            quote(address)
-        }
-    };
-    match origin {
-        Some(guided::Origin::Url(url)) => {
-            parts.push(format!("--url {}", shown(url)));
-            for (flag, given) in [
-                ("--auth", &args.auth),
-                ("--auth-header", &args.auth_header),
-                ("--auth-param", &args.auth_param),
-                ("--records-path", &args.records_path),
-            ] {
-                if let Some(given) = given {
-                    parts.push(format!("{flag} {}", quote(given)));
-                }
-            }
-        }
-        Some(guided::Origin::OpenApi(location)) => {
-            parts.push(format!("--from-openapi {}", shown(location)));
-            if let Some(url) = &args.url {
-                parts.push(format!("--url {}", shown(url)));
-            }
-        }
-        _ => {
-            let asked = match origin {
-                Some(guided::Origin::Manifest(asked)) => Some(asked),
-                _ => None,
-            };
-            if let Some(source) = args.source.as_ref().or(asked) {
-                parts.push(format!("--source {}", quote(source)));
-            }
-        }
-    }
-    if let Some(id) = &args.destination {
-        parts.push(format!("--destination {}", quote(id)));
-    }
-    for (flag, block, secrets) in [
-        ("--source-value", source, false),
-        ("--source-secret", source, true),
-        ("--destination-value", destination, false),
-        ("--destination-secret", destination, true),
-    ] {
-        let mut texts = Vec::new();
-        if secrets {
-            for (name, reference) in &block.secrets {
-                texts.push(format!("{name}={}", reference.as_str().unwrap_or_default()));
-            }
-        } else {
-            leaves(&block.config, "", &mut texts);
-        }
-        for text in texts {
-            parts.push(format!("{flag} {}", quote(&text)));
-        }
-        if secrets {
-            for (name, date) in &block.expires {
-                parts.push(format!(
-                    "{flag}-expires {}",
-                    quote(&format!("{name}={date}"))
-                ));
-            }
-        }
-    }
-    for stream in &args.stream {
-        parts.push(format!("--stream {}", quote(stream)));
-    }
-    if let Some(mode) = &args.mode {
-        parts.push(format!("--mode {mode}"));
-    }
-    for cursor in &args.cursor {
-        parts.push(format!("--cursor {}", quote(cursor)));
-    }
-    if let Some(mode) = &args.write_mode {
-        parts.push(format!("--write-mode {mode}"));
-    }
-    if let Some(word) = &args.record_as {
-        parts.push(format!("--record-as {word}"));
-    }
-    if args.dir != Path::new(".") {
-        parts.push(format!("--dir {}", quote(&args.dir.to_string_lossy())));
-    }
-    if args.force {
-        parts.push("--force".to_owned());
-    }
-    parts.join(" ")
 }
 
 #[cfg(test)]
