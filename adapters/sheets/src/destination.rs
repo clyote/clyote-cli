@@ -704,6 +704,44 @@ fn read_values(
         .unwrap_or_default())
 }
 
+/// Whether an existing tab of `grid_rows` rows has a value anywhere below its header. Only a
+/// sure "no" lets an empty overwrite go on.
+fn has_rows_below_header(
+    http: &mut dyn HttpPort,
+    config: &SheetsDestinationConfig,
+    bearer_token: &str,
+    tab_name: &str,
+    grid_rows: u64,
+    max_response_bytes: usize,
+) -> Result<bool, SheetsWriteError> {
+    let mut look = |cells: Option<&str>| {
+        read_values(
+            &mut *http,
+            "tab_read",
+            config,
+            bearer_token,
+            tab_name,
+            cells,
+            max_response_bytes,
+        )
+    };
+    Ok(match grid_rows {
+        // The grid ends at the header, and the service refuses a range outside the grid.
+        1 => false,
+        // The answer named no row count, so no range can be named: the whole tab is read.
+        0 => look(None)?
+            .iter()
+            .skip(1)
+            .any(|row| row.as_array().is_none_or(|cells| !cells.is_empty())),
+        // Row 2 settles most tabs that have rows, however long they are. A blank one says nothing
+        // about the rows under it. The service leaves trailing empty rows out of an answer.
+        rows => {
+            !look(Some("2:2"))?.is_empty()
+                || (rows > 2 && !look(Some(&format!("3:{rows}")))?.is_empty())
+        }
+    })
+}
+
 /// Publish the rows of every selected stream to its tab through `http`, every tab under the same
 /// header. See [`publish_headed_tabs`].
 ///
@@ -779,19 +817,18 @@ pub fn publish_headed_tabs(
         return Ok(());
     }
     let existing = read_tabs(http, config, bearer_token, max_response_bytes)?;
-    for (tab, _) in pending.iter().filter(|(tab, _)| {
-        tab.rows.is_empty() && existing.contains_key(&tab.tab_name.to_lowercase())
-    }) {
-        let second_row = read_values(
+    for (tab, _) in pending.iter().filter(|(tab, _)| tab.rows.is_empty()) {
+        let Some(properties) = existing.get(&tab.tab_name.to_lowercase()) else {
+            continue;
+        };
+        if has_rows_below_header(
             http,
-            "row_read",
             config,
             bearer_token,
             &tab.tab_name,
-            Some("2:2"),
+            properties.rows,
             max_response_bytes,
-        )?;
-        if !second_row.is_empty() {
+        )? {
             let stream = tab
                 .tab_name
                 .strip_prefix(&config.sheet_prefix)
