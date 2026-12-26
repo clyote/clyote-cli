@@ -14,6 +14,7 @@
   <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclyote%2Fclyote%2Fmain%2FCargo.toml&query=%24.workspace.package.rust-version&label=rust&logo=rust&color=6b46f0" alt="Written in Rust: the version it needs"></a>
   <a href="docs/operations/mcp.md"><img src="https://img.shields.io/badge/MCP-server-6b46f0" alt="Has an MCP server"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/clyote/clyote"><img src="https://api.scorecard.dev/projects/github.com/clyote/clyote/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/18802"><img src="https://www.bestpractices.dev/projects/18802/badge" alt="OpenSSF Best Practices"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
 </p>
 
