@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use chrono::DateTime;
 use clyote_core::commit::WriteMode;
-use clyote_core::destinations::StreamSelection;
+use clyote_core::destinations::{StreamSchemas, StreamSelection};
 use clyote_core::execution::{ExecutionError, HttpMethod, HttpPort, HttpRequest, HttpResponse};
 use clyote_core::mapping::RecordContext;
 use clyote_core::output_contract::{CONTROL_COLUMNS, PAYLOAD_COLUMN, RunLoad};
@@ -66,6 +66,7 @@ fn config(mode: WriteMode) -> SheetsDestinationConfig {
         control: None,
         mode,
         schema: None,
+        stream_schemas: StreamSchemas::default(),
     }
 }
 
