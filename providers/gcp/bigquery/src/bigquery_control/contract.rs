@@ -33,7 +33,7 @@ const DESTINATION_FIELDS: &[&str] = &[
 /// What `CLY-BIGQUERY-DESTINATION-INVALID` says of the value at `path`.
 fn refusal(path: &str) -> &'static str {
     if path == "/schema" {
-        "BigQuery writes every stream with one `output.schema`: declare it, or select streams that share a schema."
+        "BigQuery needs a schema for every stream: declare `output.schema`, or the `schema` of each item of `streams` the manifest declares none for."
     } else if path.starts_with("/schema/properties/")
         || (path.starts_with("/stream_schemas/") && path.contains("/properties/"))
     {

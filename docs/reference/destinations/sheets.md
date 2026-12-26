@@ -27,6 +27,8 @@
 
 The `sheets` destination (`clyote-sheets`, Cargo feature `sheets`) writes each selected stream to one tab of one spreadsheet. A row holds the declared schema properties, then `_clyote_record_json` and the control columns of the [output contract](../output-contract.md).
 
+Each tab has the header of its own stream: the properties its manifest declares, or those of the `schema` of its item of `streams`. A Pipeline with `output.schema` writes every tab with it (except a stream with a `schema` of its own). An append takes a tab only when its header is the expected one. One header besides is taken: a tab of streams with unlike schemas, written by 0.1.1 or earlier without `output.schema`, holds the payload and control columns alone, and goes on taking those until an overwrite or a new tab gives it its columns.
+
 ## Configuration
 
 | Field | Required | Description |
