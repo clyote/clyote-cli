@@ -471,6 +471,14 @@ impl HttpPort for DynHttp<'_> {
         self.0.credential_obtained(value);
     }
 
+    fn may_pass_sample_window(&self, stream: &str) -> bool {
+        self.0.may_pass_sample_window(stream)
+    }
+
+    fn sample_window_passed(&mut self, stream: &str) {
+        self.0.sample_window_passed(stream);
+    }
+
     // Defaulted in the port: forwarded, so a lazy body stays lazy.
     fn send_streaming(
         &mut self,
