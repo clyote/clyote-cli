@@ -1038,3 +1038,73 @@ fn streams_unlike_each_other_are_created_into_duckdb_each_with_its_own_columns()
         "the manifest declares the columns: {pipeline}"
     );
 }
+
+#[cfg(all(
+    feature = "localfs",
+    feature = "duckdb",
+    feature = "bigquery",
+    feature = "databricks",
+    feature = "sheets"
+))]
+#[test]
+fn streams_unlike_each_other_are_created_into_warehouses_and_spreadsheets() {
+    let destinations: [(&str, &[&str], &[&str]); 3] = [
+        (
+            "bigquery",
+            &["project=demo-project", "dataset=analytics", "location=US"],
+            &[],
+        ),
+        (
+            "databricks",
+            &[
+                "host=https://workspace.example.test",
+                "warehouse_id=warehouse-1",
+                "catalog=main",
+                "target_schema=raw",
+                "staging_bucket=staging-bucket",
+                "staging_prefix=clyote",
+            ],
+            &["pat_secret=env:DATABRICKS_TOKEN"],
+        ),
+        ("sheets", &["spreadsheet_id=sheet_1"], &[]),
+    ];
+    for (destination, values, secrets) in destinations {
+        let bundle = Bundle::new();
+        std::fs::write(
+            bundle.0.join("manifests/tickets/manifest.yaml"),
+            UNLIKE_STREAMS,
+        )
+        .unwrap();
+        let dir = bundle.0.to_string_lossy().into_owned();
+        let mut argv = vec![
+            "create",
+            "support",
+            "--source",
+            "tickets",
+            "--source-secret",
+            "api_key=env:TICKETS_API_KEY",
+            "--destination",
+            destination,
+            "--stream",
+            "users",
+            "--stream",
+            "groups",
+            "--dir",
+            &dir,
+        ];
+        for value in values {
+            argv.extend(["--destination-value", value]);
+        }
+        for secret in secrets {
+            argv.extend(["--destination-secret", secret]);
+        }
+        create(Wrapper::parse_from(argv).args, &mut Script::new(&[]), false)
+            .map_err(|p| format!("{destination}: {}", p[0].text()))
+            .unwrap();
+        let pipeline = written(&bundle);
+        assert!(
+            !pipeline.contains("schema:") && !pipeline.contains("stream_schemas"),
+            "{destination}: the manifest declares the columns: {pipeline}"
+        );
+    }
+}
