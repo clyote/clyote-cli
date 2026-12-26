@@ -141,6 +141,7 @@ fn ended(transform: &Path, enrich: bool) -> (u8, Vec<String>) {
                     },
                 )]
                 .into(),
+                since: Default::default(),
                 elapsed: Duration::from_secs(1),
                 destination: ("local".to_owned(), "/data".to_owned()),
             }),
