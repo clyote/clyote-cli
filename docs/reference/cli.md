@@ -278,6 +278,13 @@ shows the count and the field names of a sample (the values only if you ask, as 
 data). It writes the files only at the end, so a failure or an interrupt leaves none behind, and it says
 which file is the source and which one connects it.
 
+An API that takes a key is read with it in the same run. When the variable that holds the key is not set,
+the command asks for the key, without showing what is typed, and writes it to the project's `.env`, which
+it adds to `.gitignore` at once; or, on Enter, it waits while you put the line there yourself (`skip`
+writes the manifest without reading the API). Windows has the second way only. A key written this way
+stays in `.env` if a later step fails. Without a terminal, with `--yes` or with `--plan`, nothing is
+asked and the API is not read.
+
 At a terminal a question shows the values a setting allows and, in brackets, the one the destination
 suggests, which Enter takes. Without a terminal, or with `--yes`, a required value of the destination
 that has a suggestion takes it, and the output says so. For `local` that is `format: parquet`. No

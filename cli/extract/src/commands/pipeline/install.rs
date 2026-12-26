@@ -57,9 +57,14 @@ pub(super) fn check_path(root: &Path, relative: &Path) -> Result<(), String> {
 /// README.md and no .gitattributes of ours.
 pub(super) fn has_files_of_its_own(root: &Path) -> bool {
     fs::read_dir(root).is_ok_and(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .any(|entry| entry.file_name() != ".git")
+        entries.filter_map(Result::ok).any(|entry| {
+            let name = entry.file_name();
+            // What a key typed at a question leaves before the project is written.
+            let of_a_key = name == ".env"
+                || (name == ".gitignore"
+                    && fs::read(entry.path()).is_ok_and(|held| held.trim_ascii() == b".env"));
+            name != ".git" && !of_a_key
+        })
     })
 }
 

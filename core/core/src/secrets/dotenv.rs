@@ -76,6 +76,17 @@ fn folder_of_bundle(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.to_path_buf())
 }
 
+/// The `.env` of the bundle at `root`.
+#[must_use]
+pub fn file_of(root: &Path) -> PathBuf {
+    folder_of_bundle(root).join(FILE)
+}
+
+/// Forget what was read: the file may have been written since.
+pub fn reread() {
+    state().read = None;
+}
+
 /// A Pipeline of the bundle at `root` was read from a file. A Pipeline that the program builds in
 /// memory, such as the one of a stage's output table, never calls this: it has no folder of its own.
 pub(crate) fn pipeline_of(root: Option<&Path>, file: &Path) {

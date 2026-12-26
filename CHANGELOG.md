@@ -16,6 +16,7 @@ The manifests of APIs are no longer part of the program. They are published in [
 - A datetime cursor takes RFC 2822 times, `%a, %d %b %Y %H:%M:%S %z`.
 - `schema` of a transform output is optional: left out, the table has the columns its SQL gives.
 - The guided questions of `create pipeline` ask, for a stream that can read either way, `Each run: everything again, or only what is new?`; everything again stays the default.
+- `create pipeline` of your own API that takes a key does it in one run at a terminal: it asks for the key without showing it and writes it to `.env` (added to `.gitignore`), or waits while you put it there, and then reads the API.
 - At every guided question of `create pipeline`, `?` explains it and `<` goes back to the one before; a wrong answer is offered the name it looks like, and when the questions end early the command with the answers so far is printed.
 - The guided questions show what the manifest says of a value, take a list with commas and the name of an environment variable alone for a secret (`STRIPE_KEY` is `env:STRIPE_KEY`), and offer a database file named after the Pipeline.
 - The report of `run` says where each incremental stream began to read (`89 rows read since 2026-12-19`), and `--json` and the MCP tool `run` list it under `read_since`.

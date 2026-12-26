@@ -12,6 +12,7 @@ use super::super::{
     interactive::{ask_with_attempts, or_near},
     probe::{self, MAX_PROBED_STREAMS, Page, Scratch, Told, read_page},
 };
+use super::credentials;
 use super::fill::{ToFill, ask_value, fallback, fill_secrets, put_answer};
 use super::{
     Block, CreateArgs, check_block, leaves, missing_problem, read_flags, refused,
@@ -908,11 +909,23 @@ pub(super) fn draft(
     let streams = chosen_streams(args, &document, prompter, asking, &mut asked)?;
     let url_given = matches!(origin, Origin::Url(_));
     // With a reference nobody has given a value yet, there is nothing to read the API with.
-    let unset: Vec<&str> = to_fill
+    let mut unset: Vec<String> = to_fill
         .iter()
         .filter(|value| !EnvSecrets::is_set(&value.reference))
-        .map(ToFill::variable)
+        .map(|value| value.variable().to_owned())
         .collect();
+    if asking && !args.plan && !unset.is_empty() {
+        let wanted: Vec<&str> = unset.iter().map(String::as_str).collect();
+        let still: Vec<String> = credentials::ask(&args.dir, &wanted, prompter)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        // A key given now is not left to set.
+        to_fill.retain(|value| {
+            !wanted.contains(&value.variable()) || still.iter().any(|name| name == value.variable())
+        });
+        unset = still;
+    }
     if unset.is_empty() {
         look_at_the_api(
             args, &scratch, &block, &streams, url_given, prompter, asking,

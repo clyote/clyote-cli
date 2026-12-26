@@ -153,8 +153,9 @@ opentelemetry = { version = "0.33.0", default-features = false, features = ["tra
 opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["trace", "metrics"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-# Hands a stopping `serve`'s SIGTERM to its `clyote run` children.
-nix = { version = "0.32", default-features = false, features = ["signal"] }
+# Hands a stopping `serve`'s SIGTERM to its `clyote run` children, and hides a key typed at a
+# question of `create pipeline`.
+nix = { version = "0.32", default-features = false, features = ["signal", "term"] }
 
 [dev-dependencies]
 opentelemetry-proto = { version = "0.33.0", default-features = false, features = ["gen-tonic-messages", "trace", "metrics", "logs"] }

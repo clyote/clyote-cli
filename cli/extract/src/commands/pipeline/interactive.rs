@@ -11,6 +11,10 @@ pub(in crate::commands) trait Prompter {
     fn ask(&mut self, question: &str) -> Option<String>;
     /// Show a line of information; nothing is read.
     fn tell(&mut self, line: &str);
+    /// [`Self::ask`] without showing what is typed; `None` also where that cannot be done.
+    fn ask_hidden(&mut self, _question: &str) -> Option<String> {
+        None
+    }
     /// What `?` says of the questions asked from now on.
     fn explain(&mut self, _help: &str) {}
     /// The command that gives the answers so far without questions.
@@ -37,6 +41,20 @@ impl Prompter for Terminal {
     }
     fn tell(&mut self, line: &str) {
         eprintln!("{line}");
+    }
+    #[cfg(unix)]
+    fn ask_hidden(&mut self, question: &str) -> Option<String> {
+        use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
+        let stdin = std::io::stdin();
+        let before = tcgetattr(&stdin).ok()?;
+        let mut quiet = before.clone();
+        quiet.local_flags.remove(LocalFlags::ECHO);
+        tcsetattr(&stdin, SetArg::TCSANOW, &quiet).ok()?;
+        let answer = self.ask(question);
+        let _ = tcsetattr(&stdin, SetArg::TCSANOW, &before);
+        // The Enter that ended the answer was not shown either.
+        eprintln!();
+        answer
     }
 }
 
@@ -101,6 +119,20 @@ impl<'a> Stepping<'a> {
             self.answers.pop();
         }
     }
+
+    /// Whether there is a question before `question` to go back to, which is then to be asked.
+    fn step_back(&mut self, question: &str) -> bool {
+        // The answers this question already refused go with it.
+        self.forget(question);
+        let Some((before, _)) = self.answers.last().cloned() else {
+            self.taken = 0;
+            self.inner.tell("  There is no question before this one.");
+            return false;
+        };
+        self.forget(&before);
+        self.back = true;
+        true
+    }
 }
 
 impl Prompter for Stepping<'_> {
@@ -129,21 +161,37 @@ impl Prompter for Stepping<'_> {
                     self.inner.tell(&help);
                 }
                 "<" => {
-                    // The answers this question already refused go with it.
-                    self.forget(question);
-                    if let Some((before, _)) = self.answers.last().cloned() {
-                        self.forget(&before);
-                        self.back = true;
+                    if self.step_back(question) {
                         return None;
                     }
-                    self.taken = 0;
-                    self.inner.tell("  There is no question before this one.");
                 }
                 _ => {
                     self.answers.push((question.to_owned(), answer.clone()));
                     self.taken = self.answers.len();
                     return Some(answer);
                 }
+            }
+        }
+    }
+
+    /// A key typed is not kept: it is in `.env`, so it is not asked for again.
+    fn ask_hidden(&mut self, question: &str) -> Option<String> {
+        if self.back {
+            return None;
+        }
+        loop {
+            let answer = self.inner.ask_hidden(question)?;
+            match answer.trim() {
+                "?" => {
+                    let help = self.help.clone();
+                    self.inner.tell(&help);
+                }
+                "<" => {
+                    if self.step_back(question) {
+                        return None;
+                    }
+                }
+                _ => return Some(answer),
             }
         }
     }

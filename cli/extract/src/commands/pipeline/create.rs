@@ -11,6 +11,7 @@ use super::interactive::{Prompter, Stepping, Terminal};
 use super::selection::{Chosen, Offered, choose_all, choose_named};
 use super::{Files, Problem, print_problems, yaml};
 mod by_id;
+mod credentials;
 mod database;
 mod fill;
 mod guided;
