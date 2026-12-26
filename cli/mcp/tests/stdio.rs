@@ -337,6 +337,14 @@ fn create_pipeline_applies_the_guard_before_installing_bundle_files() {
     let refused = writer.call("create_pipeline", inline);
     assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"]);
     assert_no_child_ran(&refused);
+    // An address would be read with the secrets named beside it, so it is no source here.
+    for source in ["https://example.test/v1/orders", "openapi.yaml"] {
+        let mut located = base.clone();
+        located["source"] = json!(source);
+        let refused = writer.call("create_pipeline", located);
+        assert_eq!(codes(&refused), ["CLY-MCP-ARGUMENT-INVALID"], "{source}");
+        assert_no_child_ran(&refused);
+    }
     std::os::unix::fs::symlink(dir.join("outside"), work.join("pipelines")).unwrap();
     let refused = writer.call("create_pipeline", base.clone());
     assert_eq!(codes(&refused), ["CLY-MCP-PATH-OUTSIDE-WORKDIR"]);

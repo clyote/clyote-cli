@@ -18,6 +18,8 @@ The manifests of APIs are no longer part of the program. They are published in [
 - The guided questions of `create pipeline` ask, for a stream that can read either way, `Each run: everything again, or only what is new?`; everything again stays the default.
 - `create pipeline` of your own API that takes a key does it in one run at a terminal: it asks for the key without showing it and writes it to `.env` (added to `.gitignore`), or waits while you put it there, and then reads the API.
 - `create pipeline --from-openapi` of a document that names no `https` server asks for the base URL of the API, or takes it from `--url`, where it wrote a placeholder before.
+- `create pipeline --source` takes the file of an OpenAPI document or the URL of an API, as its question does; it answered that no manifest had that id. The MCP tool `create_pipeline` takes an id only.
+- `create manifest --url http://...` says that the address starts with `http://`, and how to allow one host.
 - At every guided question of `create pipeline`, `?` explains it and `<` goes back to the one before; a wrong answer is offered the name it looks like, and when the questions end early the command with the answers so far is printed.
 - The guided questions show what the manifest says of a value, take a list with commas and the name of an environment variable alone for a secret (`STRIPE_KEY` is `env:STRIPE_KEY`), and offer a database file named after the Pipeline.
 - The report of `run` says where each incremental stream began to read (`89 rows read since 2026-12-19`), and `--json` and the MCP tool `run` list it under `read_since`.

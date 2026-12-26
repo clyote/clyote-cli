@@ -56,7 +56,8 @@ pub(crate) struct CreateArgs {
     /// The Pipeline's id and folder name. It names the state, so it is chosen, never derived.
     #[arg(value_name = "PIPELINE")]
     name: Option<String>,
-    /// A manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
+    /// Where the rows come from: an OpenAPI document or the address of one list of an API, as
+    /// --from-openapi and --url take them, or a manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`.
     #[arg(long, conflicts_with_all = ["from_openapi", "url"])]
     source: Option<String>,
     /// An OpenAPI 3 document, a file or an `https://` URL: its manifest is written first.

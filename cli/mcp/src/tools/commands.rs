@@ -237,12 +237,30 @@ pub(super) fn check(
     Ok(reply)
 }
 
+fn names_a_document(source: &str) -> bool {
+    [".json", ".yaml", ".yml"]
+        .iter()
+        .any(|end| source.to_ascii_lowercase().ends_with(end))
+}
+
 pub(super) fn create_pipeline(
     server: &Server,
     arguments: &Arguments<'_>,
     id: &Value,
     admitted: &Admitted,
 ) -> Result<Reply, Stop> {
+    // The command reads an address or a document given as `--source`, with the secrets named
+    // beside it: here the address is the agent's to write, so only an id is taken.
+    if arguments
+        .text("source")
+        .is_some_and(|source| source.contains(['/', '\\']) || names_a_document(source))
+    {
+        return Err(Stop::Refused(Refusal::new(
+            ARGUMENT_INVALID,
+            &pointer("source"),
+            "`source` takes a manifest id. To write a manifest from a URL or a document, call create_manifest, then give its name as `source`.",
+        )));
+    }
     let mut argv = words(&["create", "pipeline", "--json", "--yes"]);
     argv.push(path_flag("--dir", admitted.path("dir")));
     for name in [

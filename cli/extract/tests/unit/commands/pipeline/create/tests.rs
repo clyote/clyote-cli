@@ -1401,3 +1401,24 @@ fn a_document_with_no_https_server_asks_the_base_url_of_the_api() {
         "{told}"
     );
 }
+
+#[cfg(all(feature = "http", feature = "localfs"))]
+#[test]
+fn source_takes_an_address_as_the_question_does() {
+    let bundle = Bundle::new();
+    let args = bare(
+        &bundle,
+        &[
+            "shop",
+            "--source",
+            "http://api.example.com/v1/orders",
+            "--yes",
+        ],
+    );
+    let text = refusal(create(args, &mut Script::new(&[]), false));
+    assert!(
+        text.contains("This URL starts with http://. Clyote needs https://."),
+        "{text}"
+    );
+    assert!(text.contains("network.insecure_http_hosts"), "{text}");
+}

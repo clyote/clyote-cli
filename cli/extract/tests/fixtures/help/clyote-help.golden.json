@@ -94,7 +94,7 @@
           "value_type": "string",
           "required": false,
           "repeatable": false,
-          "help": "A manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`"
+          "help": "Where the rows come from: an OpenAPI document or the address of one list of an API, as --from-openapi and --url take them, or a manifest id `list manifests` shows, or `official:id@x.y.z` for one version of a published one, which is what the Pipeline then names. One the project lacks is downloaded to `manifests/official/` and pinned in `product.lock`"
         },
         {
           "long": "--from-openapi",

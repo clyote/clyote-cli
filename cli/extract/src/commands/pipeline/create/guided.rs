@@ -118,7 +118,14 @@ pub(super) fn origin(
 ) -> Result<(Origin, bool), Vec<Problem>> {
     let mut asked = false;
     let origin = if let Some(source) = &args.source {
-        Origin::Manifest(source.clone())
+        // `--source` takes what the question takes.
+        if openapi::is_address(source) {
+            located(source.clone(), prompter, asking)
+        } else if names_a_document(source) {
+            Origin::OpenApi(source.clone())
+        } else {
+            Origin::Manifest(source.clone())
+        }
     } else if let Some(location) = &args.from_openapi {
         Origin::OpenApi(location.clone())
     } else if let Some(url) = &args.url {
@@ -174,6 +181,32 @@ pub(super) fn origin(
     Ok((origin, asked))
 }
 
+/// Whether `text` is a file that is there and no manifest id, which holds no `/` and ends in no
+/// extension of a document.
+fn names_a_document(text: &str) -> bool {
+    (text.contains(['/', '\\']) || looks_like_description(text)) && Path::new(text).is_file()
+}
+
+/// What an address is: a description of an API, or one list of it. A person says which where its
+/// name suggests a description.
+fn located(url: String, prompter: &mut dyn Prompter, asking: bool) -> Origin {
+    if !looks_like_description(&url) {
+        return Origin::Url(url);
+    }
+    if asking {
+        prompter.explain(
+            "An OpenAPI document describes every list of an API; answer n when the address answers records.",
+        );
+        let answer = prompter.ask("Is this an OpenAPI document? [Y/n]");
+        if answer
+            .is_some_and(|answer| matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no"))
+        {
+            return Origin::Url(url);
+        }
+    }
+    Origin::OpenApi(url)
+}
+
 /// Whether an address or a file name looks like an API description and not like a list of the API.
 fn looks_like_description(location: &str) -> bool {
     let path = location
@@ -223,23 +256,10 @@ fn ask_origin(args: &CreateArgs, prompter: &mut dyn Prompter) -> Result<Origin, 
             }
         },
     )?;
-    match origin {
-        Origin::Url(url) if looks_like_description(&url) => {
-            prompter.explain(
-                "An OpenAPI document describes every list of an API; answer n when the address answers records.",
-            );
-            let answer = prompter.ask("Is this an OpenAPI document? [Y/n]");
-            let no = answer.is_some_and(|answer| {
-                matches!(answer.trim().to_ascii_lowercase().as_str(), "n" | "no")
-            });
-            Ok(if no {
-                Origin::Url(url)
-            } else {
-                Origin::OpenApi(url)
-            })
-        }
-        other => Ok(other),
-    }
+    Ok(match origin {
+        Origin::Url(url) => located(url, prompter, true),
+        other => other,
+    })
 }
 
 /// The destination, asked on a terminal: a destination of this build, or none.
