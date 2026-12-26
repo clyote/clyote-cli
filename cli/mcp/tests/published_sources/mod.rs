@@ -94,3 +94,51 @@ fn every_command_of_the_server_reads_the_registry_it_was_given() {
     );
     session.finish();
 }
+
+#[test]
+fn update_of_a_listed_server_names_only_the_listed_pipeline() {
+    let dir = scenario_dir("published-update-listed");
+    let work = dir.join("work");
+    for name in ["listed", "hidden"] {
+        write(
+            &work,
+            &format!("pipelines/{name}/pipeline.yaml"),
+            &format!(
+                "api_version: clyote/v1\nkind: pipeline\nid: {name}\nsource:\n  manifest: official:{ID}@0.1.0\ndestination:\n  manifest: local\nstreams:\n  - name: pokemon\n"
+            ),
+        );
+    }
+    write(&work, "pipelines/broken/pipeline.yaml", "kind: [\n");
+    let mirror = mirror();
+    let url = mirror.url();
+    let release = registry::release_url();
+    let mut session = Session::start(
+        &dir,
+        &[
+            "--allow-pipeline",
+            "pipelines/listed/pipeline.yaml",
+            "--pass-env",
+            "CLYOTE_TEST_RELEASE_URL",
+        ],
+        &[
+            (registry::VARIABLE, &url),
+            ("CLYOTE_TEST_RELEASE_URL", &release),
+        ],
+    );
+    let looked = session.call("update", json!({"dir": "."}));
+    let output = &looked["structuredContent"]["output"];
+    let named: Vec<&str> = output["sources"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{looked}"))
+        .iter()
+        .filter_map(|source| source["pipeline"].as_str())
+        .collect();
+    assert_eq!(named, ["listed"], "{looked}");
+    assert_eq!(output["unreadable"], json!([]), "{looked}");
+    let said = looked.to_string();
+    assert!(
+        !said.contains("hidden") && !said.contains("broken"),
+        "{said}"
+    );
+    session.finish();
+}
