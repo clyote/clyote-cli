@@ -19,7 +19,7 @@ pub const DOCUMENTATION_MESSAGE: &str = "A documentation reference is an https:/
 pub const BASE_URL_MESSAGE: &str = "The base URL must be https://HOST[:PORT][/PATH], with no user information, query, fragment, space or template.";
 
 /// What is said of a base URL with `http://`: the rule it breaks, and the way to one host.
-const HTTP_BASE_URL_MESSAGE: &str = "This URL starts with http://. Clyote needs https://. For a test or a private network, write `base_url` in the manifest by hand and list the host in `network.insecure_http_hosts` of the Pipeline's source.";
+const HTTP_BASE_URL_MESSAGE: &str = "This URL starts with http://, and only https:// is read. For a test or a private network, write `base_url` in the manifest by hand and list the host in `network.insecure_http_hosts` of the Pipeline's source.";
 
 /// The base URL as the manifest holds it: `https://` only, a host and an optional port and path,
 /// ending in a slash so that each stream's relative path is appended to it. The runtime URL parser

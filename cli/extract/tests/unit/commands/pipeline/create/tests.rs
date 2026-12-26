@@ -1155,7 +1155,7 @@ fn keyed_into(destination: &str, format: &str, extra: &[&str]) -> (String, Strin
 fn an_incremental_stream_with_a_key_keeps_one_row_for_each() {
     let (pipeline, said) = keyed_into("local", ZULU, &["--stream", "quakes:incremental"]);
     assert!(
-        pipeline.contains("output:\n  write_mode: append_deduped\n"),
+        pipeline.contains("  output:\n    write_mode: append_deduped\n"),
         "{pipeline}"
     );
     assert!(
@@ -1192,7 +1192,7 @@ fn a_stream_with_a_key_says_its_own_write_mode_beside_one_read_whole() {
         "{pipeline}"
     );
     assert!(
-        pipeline.contains("output:\n  write_mode: append\n"),
+        pipeline.contains("  output:\n    write_mode: append\n"),
         "{pipeline}"
     );
     for line in [
@@ -1462,7 +1462,7 @@ fn source_takes_an_address_as_the_question_does() {
     );
     let text = refusal(create(args, &mut Script::new(&[]), false));
     assert!(
-        text.contains("This URL starts with http://. Clyote needs https://."),
+        text.contains("This URL starts with http://, and only https:// is read."),
         "{text}"
     );
     assert!(text.contains("network.insecure_http_hosts"), "{text}");

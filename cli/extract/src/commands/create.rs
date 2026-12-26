@@ -8,6 +8,14 @@ use clyote_runtime::exit::{EXIT_NOT_STARTED, EXIT_SUCCESS, EXIT_USAGE};
 use super::{manifest, pipeline, source, source_index};
 use clyote_core::official::{self, SourceName};
 
+/// The two examples `create pipeline --help` ends with.
+fn examples() -> String {
+    let create = format!("{} create pipeline", clyote_core::product::binary::CLI);
+    format!(
+        "Examples:\n  {create} orders\n  {create} pokemon --source pokeapi --destination local --yes"
+    )
+}
+
 #[derive(clap::Args)]
 #[command(disable_help_subcommand = true, arg_required_else_help = true)]
 pub(crate) struct CreateArgs {
@@ -19,7 +27,7 @@ pub(crate) struct CreateArgs {
 pub(crate) enum CreateCommand {
     /// Connect a source to a destination; at a terminal, asks for what is missing.
     #[command(
-        after_help = "Examples:\n  clyote create pipeline orders\n  clyote create pipeline pokemon --source pokeapi --destination local --yes"
+        after_help = examples()
     )]
     Pipeline(Box<pipeline::create::CreateArgs>),
     /// Write a source manifest of your own, from flags, an OpenAPI document or a published one.

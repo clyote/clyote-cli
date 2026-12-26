@@ -210,6 +210,18 @@ pub(crate) fn too_broad(root: &Path, home: Option<&Path>) -> bool {
             .is_some_and(|home| home == root)
 }
 
+/// `refusal` of the `path` of a destination, naming that path. A secret or an address, which can
+/// hold a password, is not repeated.
+fn named_destination(mut refusal: Refusal, section: &str, path: &str) -> Refusal {
+    if refusal.code == PATH_OUTSIDE && section == "config" && !path.contains("://") {
+        refusal.message = format!(
+            "`{}`, the `path` of the destination, leaves the working directory the server was started with.",
+            path.escape_debug()
+        );
+    }
+    refusal
+}
+
 /// `path` as the operating system reads it: each existing component has its symbolic links
 /// followed before the next one is applied, so `link/..` is the parent of the link's target and
 /// not the directory that holds the link. The components after the first one that does not exist
@@ -288,18 +300,11 @@ impl Workdir {
         text: &str,
         argument: &str,
     ) -> Result<PathBuf, Refusal> {
-        // The file is named: a Pipeline inside can name a destination that is not. An address
-        // is not, which can hold a password.
         let outside = || {
-            let path = if text.contains("://") {
-                "The path".to_owned()
-            } else {
-                format!("`{}`", text.escape_debug())
-            };
             Refusal::new(
                 PATH_OUTSIDE,
                 argument,
-                format!("{path} leaves the working directory the server was started with."),
+                "The path leaves the working directory the server was started with.",
             )
         };
         if text.is_empty() || text.contains('\0') {
@@ -573,8 +578,10 @@ impl Workdir {
                 .and_then(|map| map.get("path"))
                 .and_then(Value::as_str)
             {
-                self.inside(directory, path, argument)?;
-                self.inside(&self.root, path, argument)?;
+                // The file is named: a Pipeline inside can name a destination that is not.
+                self.inside(directory, path, argument)
+                    .and_then(|_| self.inside(&self.root, path, argument))
+                    .map_err(|refusal| named_destination(refusal, section, path))?;
                 if destination_type == "local" {
                     let root = self.inside(directory, path, argument)?;
                     self.local_store(&root, argument)?;
@@ -784,15 +791,6 @@ mod tests {
         ] {
             assert_eq!(code(workdir.file(text, "/p")), PATH_OUTSIDE, "{text}");
         }
-        let said = |text: &str| workdir.file(text, "/p").unwrap_err().message;
-        assert_eq!(
-            said("../outside/secret.yaml"),
-            "`../outside/secret.yaml` leaves the working directory the server was started with."
-        );
-        assert_eq!(
-            said("postgres://user:made-up@db/x"),
-            "The path leaves the working directory the server was started with."
-        );
     }
 
     #[cfg(unix)]
@@ -878,6 +876,20 @@ mod tests {
                 "{destination}"
             );
         }
+        let path = bundle(
+            &dir,
+            "",
+            "",
+            API,
+            "  manifest: local\n  config:\n    path: ../../outside/data\n",
+        );
+        assert_eq!(
+            workdir
+                .pipeline(&path, "/c", Use::Write)
+                .unwrap_err()
+                .message,
+            "`../../outside/data`, the `path` of the destination, leaves the working directory the server was started with."
+        );
     }
 
     #[cfg(unix)]
