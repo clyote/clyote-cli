@@ -1038,3 +1038,21 @@ fn streams_unlike_each_other_are_created_into_duckdb_each_with_its_own_columns()
         "the manifest declares the columns: {pipeline}"
     );
 }
+
+#[test]
+fn the_destination_question_says_where_a_transform_stage_works() {
+    crate::register_for_validation().expect("destinations register");
+    let mut script = Script::new(&[("Destination", &["none"])]);
+    let chosen = guided::destination(&mut script)
+        .map_err(|p| p[0].text())
+        .unwrap();
+    assert_eq!(chosen, None);
+    assert!(
+        script
+            .told
+            .iter()
+            .any(|line| line.contains("transform stage") && line.contains("`local`")),
+        "{:?}",
+        script.told
+    );
+}

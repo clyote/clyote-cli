@@ -24,8 +24,10 @@ pub use external_control::{
     controlled_lease_policy, run_under_control,
 };
 mod objects;
+mod reach;
 pub use objects::destination_document;
 mod stream_schemas;
+pub use reach::{address_reason, destination_reason, folder_reason, system_words};
 pub use stream_schemas::{
     STREAM_SCHEMAS_FIELD, StreamSchemas, empty_overwrite_line, note_empty_overwrite,
 };

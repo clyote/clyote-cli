@@ -295,11 +295,14 @@ fn dispatch(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8
 pub(super) fn extract_alone(args: &RunArgs, console: &mut dyn Console, host: &RunHost<'_>) -> u8 {
     let mut tail = Tail::default();
     let code = extract(args, console, host, &mut None, &mut tail);
-    let next = tail
-        .summary
-        .as_ref()
-        .zip(args.pipeline.as_deref())
-        .map(|(summary, path)| next_command(path, summary.readable()));
+    let readable = tail.summary.as_ref().map(Summary::readable);
+    let next = args
+        .pipeline
+        .as_deref()
+        .and_then(|path| match (&tail.query, readable) {
+            (Some(table), _) => Some(query_command(path, table)),
+            (None, readable) => readable.map(|readable| next_command(path, readable)),
+        });
     tail.print(console, next);
     code
 }
@@ -311,6 +314,8 @@ pub(super) struct Tail {
     pub(super) summary: Option<Summary>,
     /// Printed last, so a person sees them.
     pub(super) warnings: Vec<String>,
+    /// A table the run loaded into a database, which the next command reads.
+    pub(super) query: Option<String>,
     /// The span of the last run of the chain, which the stages that follow take as their parent.
     #[cfg(feature = "otel")]
     pub(super) run_span: Option<opentelemetry::Context>,
@@ -340,6 +345,7 @@ pub(super) fn exports(kind: &str) -> bool {
         clyote_gcs::GCS_DESTINATION_TYPE,
     ]
     .contains(&kind)
+        || clyote_core::destinations::runtime(kind).is_some_and(|runtime| runtime.reads_tables())
 }
 
 impl Tail {
@@ -360,6 +366,9 @@ impl Tail {
             } {
                 console.out(&line);
             }
+        } else if let Some(next) = next {
+            // Output that is not read at a terminal has no summary, and still names the command.
+            console.out(&format!("Next: {next}"));
         }
         for warning in self.warnings {
             console.err(&warning);
@@ -857,6 +866,7 @@ pub(super) fn extract(
                         .and_modify(|held: &mut StreamCount| held.then(count))
                         .or_insert(count);
                 }
+                let database = database_file(&loaded);
                 if runs_again(&manifest, runs, max_runs, host.cancellation.is_cancelled()) {
                     if !args.json {
                         print_run_result(
@@ -879,6 +889,7 @@ pub(super) fn extract(
                                 warnings: &page_warnings,
                                 config: config.as_ref(),
                                 source_message: source_message.as_deref(),
+                                database: database.as_deref(),
                             },
                         );
                     }
@@ -922,6 +933,7 @@ pub(super) fn extract(
                             warnings: &page_warnings,
                             config: config.as_ref(),
                             source_message: source_message.as_deref(),
+                            database: database.as_deref(),
                         },
                     );
                 }
@@ -942,6 +954,9 @@ pub(super) fn extract(
                 if let Some(code) = failed_exit_code(outcome) {
                     return code;
                 }
+                if !args.json && outcome == "succeeded" {
+                    tail.query = loaded_table(&manifest);
+                }
                 if view::for_people() && !args.json && outcome == "succeeded" {
                     tail.summary = Some(Summary {
                         rows: std::mem::take(&mut rows),
@@ -960,6 +975,7 @@ pub(super) fn extract(
                 }
             }
             Err(failure) => {
+                let cause = super::destination::cause(&loaded, failure.safe_code());
                 print_run_error_with_history(
                     console,
                     args.json,
@@ -967,7 +983,8 @@ pub(super) fn extract(
                     display_idempotency_key,
                     failure.safe_code(),
                     clyote_core::execution::quality_failure(&loaded.plan)
-                        .filter(|_| failure.safe_code() == clyote_core::quality::CODE_CHECK_FAILED),
+                        .filter(|_| failure.safe_code() == clyote_core::quality::CODE_CHECK_FAILED)
+                        .or(cause),
                     failure.history_diagnostic(),
                     &run_ids,
                     source_message.as_deref(),
@@ -978,6 +995,46 @@ pub(super) fn extract(
         break;
     }
     EXIT_SUCCESS
+}
+
+/// The full path of the database file the Pipeline writes, for a destination that is one.
+fn database_file(loaded: &clyote_core::ValidatedConfiguration) -> Option<String> {
+    let runtime = clyote_core::destinations::runtime(&loaded.destination_type)?;
+    let path = runtime
+        .control_database_path(loaded)
+        .filter(|_| runtime.reads_tables())?;
+    Some(
+        std::path::absolute(&path)
+            .unwrap_or(path)
+            .display()
+            .to_string(),
+    )
+}
+
+/// The first table a run wrote in a database that SQL can name as it is.
+fn loaded_table(manifest: &clyote_core::commit::RunManifest) -> Option<String> {
+    let runtime = clyote_core::destinations::runtime(&manifest.configuration.destination_type)?;
+    manifest
+        .external_outputs
+        .iter()
+        .filter(|_| runtime.reads_tables())
+        .map(|output| &output.target.table)
+        .find(|table| {
+            table.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
+                && table
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
+        .cloned()
+}
+
+/// The command that shows the first rows of `table` of the pipeline at `path`.
+pub(super) fn query_command(path: &std::path::Path, table: &str) -> String {
+    format!(
+        "{} query {} \"select * from {table} limit 10\"",
+        clyote_core::product::command::CLI,
+        status_argument(path)
+    )
 }
 
 /// The folder a person finds the tables in, for a local destination without a `path`: its
@@ -1124,6 +1181,8 @@ struct ResultNotes<'a> {
     config: Option<&'a config_location::Stamp>,
     /// The message of the retry rule that ended the run.
     source_message: Option<&'a str>,
+    /// The database file that holds the tables.
+    database: Option<&'a str>,
 }
 
 /// Add `config`, the published version the run read: where, which number and its digest.
@@ -1205,6 +1264,7 @@ fn print_run_result(
         read,
         config,
         source_message,
+        database,
     } = notes;
     result::print_run_result_with(
         console,
@@ -1217,6 +1277,7 @@ fn print_run_result(
         |_| None,
         |manifest| {
             let mut lines = result::describe_outputs(manifest).lines;
+            lines.extend(database.map(|path| format!("DuckDB file: {path}")));
             lines.extend(schema_changes.iter().map(|change| {
                 format!(
                     "Schema change applied ({}): {}",

@@ -9,6 +9,11 @@ Releases are cut by `.github/workflows/release.yml`: before tagging `vX.Y.Z` (or
 
 The manifests of APIs are no longer part of the program. They are published in [clyote/clyote-sources](https://github.com/clyote/clyote-sources), and a project holds the ones it uses.
 
+### Added
+
+- `clyote query` and `clyote export` read a `duckdb` destination: the file is opened read only, with the limits and the output of a `local` one. A table is named by its stream (`pokemon`) or as in the database (`clyote_pokemon`), and the MCP tools `query` and `export` do the same.
+- After a load into DuckDB, `run` prints the full path of the file and the `clyote query` command that shows the rows. `create pipeline` prints the path too (`database` with `--json`).
+
 ### Changed
 
 - DuckDB, PostgreSQL, MySQL, SQL Server, Redshift, Snowflake and ClickHouse write each stream's table with its own columns: the ones its manifest declares, or the `schema` of its item of `streams`. A source whose streams differ no longer needs one Pipeline per stream. A Pipeline with `output.schema` works as before, and a table that exists keeps its columns.
@@ -22,6 +27,14 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `list manifests` and `show manifest <id>` read the published manifests without writing. They, and a command that needs a version the project lacks, need the network; `CLYOTE_SOURCES_URL` names a mirror.
 - A downloaded manifest is recorded in `registry.json` beside it, which says whether it is experimental. Commit the folder.
 - MCP: `list_manifests` gives the `origin` `registry` for a manifest the project does not hold and `official` for a published version it holds, and `registry_unavailable` when the index cannot be read. A server that only reads downloads nothing into a project.
+- `clyote check` opens a `duckdb` file or a database destination, read only, and exits 2 when it cannot be reached; before, it said `not_checked` and exited 0. `check --only source` leaves the destination out, as before.
+- `create stage` and the guided questions say at once that a transform stage needs a `local` or `gcs` destination.
+
+### Fixed
+
+- A `duckdb` destination makes the missing folder of its file.
+- When a destination cannot be opened or written, the error names the path or `host:port` and the reason of the system: a missing folder, a file open in another program, no permission, nothing answers, a host name not found, a refused password. The password is never shown.
+- `clyote explain` knows every code the program prints.
 
 ### Removed
 

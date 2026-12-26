@@ -148,6 +148,8 @@ struct Done {
     equivalent: Option<String>,
     /// How the destination takes the records, when there is a destination.
     write_mode: Option<String>,
+    /// The full path of the database file that will hold the rows, for a destination that is one.
+    database: Option<String>,
     /// The values taken from what the destination suggests, without a question.
     suggested: Vec<String>,
     /// The source reads only what changed: each change is a row.
@@ -185,6 +187,9 @@ pub(crate) fn run(args: CreateArgs, json: bool) -> ExitCode {
                     "files": done.files,
                     "equivalent_command": done.equivalent,
                 });
+                if let Some(database) = &done.database {
+                    report["database"] = json!(database);
+                }
                 if !done.warnings.is_empty() {
                     report["warnings"] = json!(done.warnings);
                 }
@@ -1220,6 +1225,11 @@ fn create(
         })
         && !destination_block.config.contains_key("control");
     Ok(Done {
+        database: told::database_file(
+            destination_side.as_ref().map(|side| side.id.as_str()),
+            &destination_block.config,
+            &args.dir.join(&pipeline_relative),
+        ),
         needs_control_place,
         name: id,
         source: source_id,
