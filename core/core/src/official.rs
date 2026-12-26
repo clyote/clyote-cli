@@ -209,6 +209,34 @@ pub fn held(bundle: &Path, official: &Official) -> bool {
     })
 }
 
+/// The SHA-256 `product.lock` keeps of each file of the version, by name; `None` for a lock of
+/// an earlier form, which keeps the manifest alone.
+#[must_use]
+pub fn locked_files(
+    bundle: &Path,
+    official: &Official,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    let bytes = crate::candidate::read(&bundle.join(LOCK_FILE)).ok()?;
+    let lock: Value = serde_json::from_slice(&bytes).ok()?;
+    let files = lock["files"][official.key().as_str()].as_object()?;
+    Some(
+        files
+            .iter()
+            .map(|(name, digest)| (name.clone(), digest.as_str().unwrap_or_default().to_owned()))
+            .collect(),
+    )
+}
+
+/// Whether `product.lock` keeps another digest than `digest` for the file `name` of the version,
+/// or keeps the files of the version and not this one.
+#[must_use]
+pub fn differs_from_lock(bundle: &Path, official: &Official, name: &str, digest: &str) -> bool {
+    let kept = |kept: Option<String>| kept.is_some_and(|kept| kept != digest);
+    name == "manifest.yaml" && kept(locked(bundle, official))
+        || locked_files(bundle, official)
+            .is_some_and(|files| files.get(name).is_none_or(|kept| kept != digest))
+}
+
 /// The SHA-256 `product.lock` keeps of the manifest of the version.
 #[must_use]
 pub fn locked(bundle: &Path, official: &Official) -> Option<String> {
@@ -220,7 +248,7 @@ pub fn locked(bundle: &Path, official: &Official) -> Option<String> {
 }
 
 /// That the files of a version the project holds are the published ones: the digests of the
-/// record beside them, and the one `product.lock` keeps.
+/// record beside them, and the ones `product.lock` keeps.
 ///
 /// # Errors
 /// A file was changed; the message names it and says what to do.
@@ -233,12 +261,14 @@ pub fn verify(bundle: &Path, official: &Official) -> Result<(), Diagnostic> {
         let path = format!("{folder}/{name}");
         let bytes = crate::candidate::read(&bundle.join(&path)).map_err(|_| missing(official))?;
         let found = crate::digest::sha256_hex(&bytes);
-        if found != *digest {
+        if found != *digest || differs_from_lock(bundle, official, name, &found) {
             return Err(edited(official, &path));
         }
-        if name == "manifest.yaml" && locked(bundle, official).is_some_and(|kept| kept != found) {
-            return Err(edited(official, &path));
-        }
+    }
+    // A record that no longer lists a file the lock keeps was changed too.
+    let listed = |name: &String| files.iter().any(|(known, _)| known == name);
+    if locked_files(bundle, official).is_some_and(|kept| !kept.keys().all(listed)) {
+        return Err(edited(official, &format!("{folder}/{RECORD_FILE}")));
     }
     Ok(())
 }

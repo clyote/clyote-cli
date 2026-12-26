@@ -410,7 +410,7 @@ Pipeline of an HTTP manifest declares no output schema: each stream is written w
 stream the manifest gives none is written as an open object, which its item of `streams` says). A destination that takes one schema for every stream (BigQuery, Databricks and Sheets among them) is given `output.schema` when the chosen streams do not declare the same one: the columns of all of them, a column required only where every stream requires it, and a column a stream does not have left null. It stays as written when the manifest changes. Two types besides `null` under one column name, other than `integer` with `number`, are refused with `CLY-DESTINATION-SCHEMA-INCOMPATIBLE`; choose the streams with `--stream`. The streams of a built-in source kind are the ones named with `--stream`, chosen at a terminal from the tables of the database, or those its manifest declares (`files` and `sheets`, whose shipped streams are an example to replace), and the Pipeline says once, in `output.schema`, that they are open objects.
 
 `product.lock` is JSON. It records the binary version, API version, schema digest and a map from each
-vendored manifest path (for a published one, `official:<id>@<version>`) to its SHA-256. The schema digest hashes the sorted schema file names, each
+vendored manifest path (for a published one, `official:<id>@<version>`) to its SHA-256, under `manifests`; for a published one, `files` keeps the SHA-256 of each file of the version too. The schema digest hashes the sorted schema file names, each
 followed by a NUL byte and that file's bytes. The same flags with the same binary produce the same file
 bytes, for a manifest that exists.
 
@@ -454,7 +454,7 @@ source:
 ```
 
 The files of that version are in the project, at `manifests/official/github/0.1.0/`, and `product.lock`
-keeps the SHA-256 of its manifest. `manifest: my-api` is a manifest of the project,
+keeps the SHA-256 of each of them. `manifest: my-api` is a manifest of the project,
 `manifests/my-api/manifest.yaml`.
 
 ```sh
@@ -503,9 +503,14 @@ your own from an API ([manifest helpers](#manifest-helpers)), also under the nam
   one that does not verify writes none. The manifest must then load in this binary, the step every
   pipeline takes first: a version this Clyote cannot read is refused with `CLY-SOURCE-PULL-MANIFEST-INVALID`,
   which names the code and the location of the first finding, and the manifest already in the project is left
-  as it was. The files are written to temporary names and renamed at the end,
-  the manifest last, so an interrupted download leaves no truncated file and a complete manifest means
-  a complete download.
+  as it was. The files are written and synced in a folder beside their place, which is then renamed to
+  it: a version is in the project whole or not at all. A folder that is there with a file missing gets
+  that file alone, by rename.
+- **What is trusted.** The first time a version is taken, the repository `clyote/clyote-sources` on
+  GitHub (or your mirror), read over HTTPS: the index is not signed, so whoever can change that
+  repository decides what a version not yet taken holds. After that, `product.lock`: it keeps the
+  digest of every file, and neither the index nor the project's own copy is believed against it.
+  Commit it. A project with no `product.lock` gets one with its first published source.
 - **What is kept beside it.** `registry.json`, in the folder of the version, holds what the index said of
   that id: the digests of the files, and whether the source is experimental. Commit the whole folder and
   `product.lock`. A digest of a version never changes: an index that gives another one for a version

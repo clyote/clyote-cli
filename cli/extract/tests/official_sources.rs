@@ -713,3 +713,45 @@ fn a_config_location_asks_no_registry_for_the_newest_version() {
     );
     assert_eq!(mirror.requests().len(), before);
 }
+
+/// `product.lock` keeps every file of a version, is made when the project has none, and an entry
+/// is not lost when two commands take two versions at once.
+#[test]
+fn the_lock_keeps_every_file_and_the_entry_of_each_version() {
+    let mirror = mirror(BASE);
+    let url = mirror.url();
+    let project = Project::new();
+    for (name, version) in [("first", OLD), ("second", NEW)] {
+        project.put(
+            &format!("pipelines/{name}/pipeline.yaml"),
+            &format!(
+                "api_version: clyote/v1\nkind: pipeline\nid: {name}\nsource:\n  manifest: {version}\nstreams:\n  - name: items\n    sync_mode: incremental\n"
+            ),
+        );
+    }
+    let children: Vec<_> = ["first", "second"]
+        .into_iter()
+        .map(|name| {
+            let pipeline = format!("pipelines/{name}/pipeline.yaml");
+            command(&url, &project, &["validate", "--pipeline", &pipeline])
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    let lock = project.lock();
+    for (version, number) in [(OLD, "0.1.0"), (NEW, "0.1.1")] {
+        let digest = digest(items(number, BASE).as_bytes());
+        assert_eq!(lock["manifests"][version], digest, "{lock}");
+        assert_eq!(
+            lock["files"][version],
+            json!({"manifest.yaml": digest}),
+            "{lock}"
+        );
+    }
+    // The lock made this way is one `create pipeline` completes.
+    create(&url, &project, "third", NEW);
+    assert_eq!(project.lock()["files"].as_object().unwrap().len(), 2);
+}
