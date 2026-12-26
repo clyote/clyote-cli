@@ -63,6 +63,19 @@ pub(crate) const HELP_GROUPS: &[(&str, &[&str])] = &[
     ("Help", &["explain", "completions", "help"]),
 ];
 
+/// The heading of the options every command takes, listed after its own.
+const GLOBAL: &str = "Global options";
+
+/// What `clyote` alone prints: where to start, as the installer says it.
+const START: &str = "\
+Start here:
+  clyote create pipeline <name>   say where the data comes from and where it goes
+  clyote sample <name>            read one page and write nothing
+  clyote run <name>               load the data
+
+All commands: clyote --help
+Documentation: https://clyote.com/docs/";
+
 /// `clyote --help`: the commands under their headings, one line each.
 fn help_template() -> String {
     let commands = Command::augment_subcommands(clap::Command::new("commands"));
@@ -99,19 +112,20 @@ fn help_template() -> String {
 pub(crate) struct Cli {
     /// Level of the structured events on stderr: `error`, `warn`, `info` (the default) or
     /// `debug`. Overrides `CLYOTE_LOG_LEVEL`.
-    #[arg(long, alias = "log_level", global = true, value_name = "LEVEL")]
+    #[arg(long, alias = "log_level", global = true, help_heading = GLOBAL, value_name = "LEVEL")]
     log_level: Option<String>,
     /// Emit machine-readable JSON on stdout and errors on stderr.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = GLOBAL)]
     json: bool,
     /// Suppress non-error progress and info logs on stderr (mirrors `CLYOTE_QUIET=1`).
-    #[arg(long, short = 'q', global = true)]
+    #[arg(long, short = 'q', global = true, help_heading = GLOBAL)]
     quiet: bool,
     /// How events and errors are written: `auto` writes steps for a person at a terminal, log
     /// lines there when a level is named, and JSON lines otherwise.
     #[arg(
         long,
         global = true,
+        help_heading = GLOBAL,
         value_enum,
         default_value_t,
         value_name = "FORMAT",
@@ -119,16 +133,16 @@ pub(crate) struct Cli {
     )]
     log_format: LogFormat,
     /// Print hashes and memory estimates in the lines for people too.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = GLOBAL)]
     verbose: bool,
     /// Read the project's `.env` also when the run's state is not on this machine. `serve` never
     /// reads it.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = GLOBAL)]
     dotenv: bool,
     /// Read pipelines and manifests from a folder, or from the version published at a `gs://`,
     /// `s3://`, `az://` or `postgres://` address. Overrides `CLYOTE_CONFIG_LOCATION`.
     /// Experimental.
-    #[arg(long, global = true, value_name = "LOCATION")]
+    #[arg(long, global = true, help_heading = GLOBAL, value_name = "LOCATION")]
     config_location: Option<String>,
     #[command(subcommand)]
     command: Command,
@@ -854,6 +868,11 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
         return code;
     }
     let args = clyote_runtime::cli::named(args, clyote_core::product::binary::CLI);
+    // Not the whole list of commands: the three to begin with.
+    if args.len() == 1 {
+        eprintln!("{START}");
+        return ExitCode::from(clyote_runtime::exit::EXIT_USAGE);
+    }
     // `clyote-transform|enrich|ops|mcp ...` becomes another executable of the same release, before
     // anything is parsed, logged or exported: that executable does all of that itself. The `clyote`
     // binary comes here only for a word it does not run itself: a surface it leaves out, or one

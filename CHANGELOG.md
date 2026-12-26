@@ -20,6 +20,8 @@ The manifests of APIs are no longer part of the program. They are published in [
 - `create pipeline --from-openapi` of a document that names no `https` server asks for the base URL of the API, or takes it from `--url`, where it wrote a placeholder before.
 - `create pipeline --source` takes the file of an OpenAPI document or the URL of an API, as its question does; it answered that no manifest had that id. The MCP tool `create_pipeline` takes an id only.
 - `create manifest --url http://...` says that the address starts with `http://`, and how to allow one host.
+- `clyote` alone prints the three commands to start with and where the documentation is, in place of the whole list; the exit code is still 64. `--help` of a command lists the options every command takes under `Global options`, and `create pipeline --help` ends with two examples.
+- A word that names no command and that people reach for (`load`, `init`, `sources`, `list sources`) is answered with the command it means.
 - At every guided question of `create pipeline`, `?` explains it and `<` goes back to the one before; a wrong answer is offered the name it looks like, and when the questions end early the command with the answers so far is printed.
 - The guided questions show what the manifest says of a value, take a list with commas and the name of an environment variable alone for a secret (`STRIPE_KEY` is `env:STRIPE_KEY`), and offer a database file named after the Pipeline.
 - The report of `run` says where each incremental stream began to read (`89 rows read since 2026-12-19`), and `--json` and the MCP tool `run` list it under `read_since`.

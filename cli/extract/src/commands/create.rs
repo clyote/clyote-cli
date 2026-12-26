@@ -18,6 +18,9 @@ pub(crate) struct CreateArgs {
 #[derive(Subcommand)]
 pub(crate) enum CreateCommand {
     /// Connect a source to a destination; at a terminal, asks for what is missing.
+    #[command(
+        after_help = "Examples:\n  clyote create pipeline orders\n  clyote create pipeline pokemon --source pokeapi --destination local --yes"
+    )]
     Pipeline(Box<pipeline::create::CreateArgs>),
     /// Write a source manifest of your own, from flags, an OpenAPI document or a published one.
     ///

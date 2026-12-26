@@ -204,7 +204,7 @@ The word after `clyote` selects the surface; the process then is that command, w
 codes and telemetry service name. The default build holds all four ([build features](../operations/build-features.md#one-binary-and-its-command-surfaces)).
 An option written before the word (`clyote --json ops ...`) is read by `clyote`, not passed on, and exits 64.
 
-`clyote --help` lists the commands under Describe, Check, Run, Share, Data, Tools and Help. `clyote help --json`
+`clyote` alone prints the three commands to start with and exits 64. `clyote --help` lists the commands under Describe, Check, Run, Share, Data, Tools and Help. `clyote help --json`
 lists every command the executable runs, a surface's commands under its word (`enrich eval`), and marks
 with `experimental` a command that may change or go away. The `enrich` commands, `publish config`, `list config-versions`, `query`, `mcp install` and `mcp remove` are experimental.
 A surface's command names in `refused_global_arguments` the global options of `clyote` that it does not take.
